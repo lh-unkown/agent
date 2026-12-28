@@ -243,6 +243,21 @@ def _extract_interaction_text(data: dict[str, Any]) -> str:
     """Extract plain text from a Gemini v1beta/interactions JSON response."""
     if not isinstance(data, dict):
         return ""
+    steps = data.get("steps")
+    if isinstance(steps, list):
+        step_parts: list[str] = []
+        for step in steps:
+            if not isinstance(step, dict) or step.get("type") != "model_output":
+                continue
+            content = step.get("content")
+            if isinstance(content, list):
+                for item in content:
+                    if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
+                        step_parts.append(item["text"].strip())
+            elif isinstance(content, str) and content.strip():
+                step_parts.append(content.strip())
+        if step_parts:
+            return "\n".join(step_parts).strip()
     if isinstance(data.get("output_text"), str) and data["output_text"].strip():
         return data["output_text"].strip()
     if isinstance(data.get("text"), str) and data["text"].strip():
