@@ -289,51 +289,110 @@ OFFICE_HTML = r"""<!doctype html>
       transition: left 0.9s ease-in-out, top 0.9s ease-in-out, opacity 0.25s;
     }
 
-    /* Live Feed Sidebar */
-    .feed-panel { display: flex; flex-direction: column; height: 100%; min-height: 520px; min-width: 0; max-width: 100%; overflow: hidden; }
-    .feed-list { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 445px; padding-right: 2px; }
+    /* WhatsApp-style Team Chat Panel */
+    .feed-panel {
+      display: flex; flex-direction: column; height: 100%; min-height: 520px; min-width: 0; max-width: 100%;
+      overflow: hidden; background: #0b141a; border: 1px solid #1f2c34; padding: 0 !important;
+    }
+    .wa-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; background: #202c33; border-bottom: 1px solid #2a3942; flex-shrink: 0;
+    }
+    .wa-avatar {
+      width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
+      background: linear-gradient(135deg, #00a884, #22d3ee); color: #05070f;
+      font-weight: 900; font-size: 14px; display: flex; align-items: center; justify-content: center;
+    }
+    .wa-title { font-size: 14px; font-weight: 700; color: #e9edef; line-height: 1.2; }
+    .wa-sub { font-size: 11px; color: #8696a0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wa-task-toggle {
+      padding: 4px 9px; font-size: 10.5px; font-weight: 700; border-radius: 999px;
+      background: #111b21; color: #e9edef; border: 1px solid #2a3942; min-height: 28px; cursor: pointer;
+    }
+    .feed-list {
+      flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden;
+      display: flex; flex-direction: column; gap: 6px; padding: 12px 10px; max-height: 445px;
+      background-color: #0b141a;
+      background-image: radial-gradient(rgba(134,150,160,0.09) 1px, transparent 1px);
+      background-size: 18px 18px;
+    }
     .msg {
-      background: #080f20; border-left: 3px solid var(--cyan); border-radius: 12px 12px 12px 4px;
-      padding: 8px 10px; font-size: 12.5px; line-height: 1.42; max-width: 92%; min-width: 0;
+      position: relative; background: #202c33; color: #e9edef;
+      border-radius: 0 10px 10px 10px; padding: 6px 10px 6px 10px;
+      font-size: 13.5px; line-height: 1.38; max-width: 84%; min-width: 68px; width: fit-content;
+      align-self: flex-start; box-shadow: 0 1px 1px rgba(0,0,0,0.28);
       box-sizing: border-box; overflow-wrap: anywhere; word-break: break-word;
     }
     .msg.boss-msg {
-      background: linear-gradient(135deg, rgba(250,204,21,0.16), rgba(34,211,238,0.1));
-      border-left: none; border-right: 3px solid var(--gold); border-radius: 12px 12px 4px 12px;
-      align-self: flex-end; max-width: 88%; margin-left: 0;
+      background: #005c4b; color: #e9edef;
+      border-radius: 10px 0 10px 10px; align-self: flex-end; max-width: 82%; margin-left: 0;
     }
-    .msg .head-row { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; margin-bottom: 3px; gap: 6px; flex-wrap: wrap; }
+    .wa-sender { font-size: 11.5px; font-weight: 700; margin-bottom: 2px; line-height: 1.2; }
+    .wa-topic { font-size: 10.5px; color: #8696a0; margin-bottom: 2px; font-style: italic; }
+    .wa-body { white-space: pre-line; overflow-wrap: anywhere; word-break: break-word; }
+    .wa-body code {
+      background: rgba(11,20,26,0.55); padding: 1px 5px; border-radius: 5px;
+      font-size: 12px; color: #7dd3fc; font-family: ui-monospace, SFMono-Regular, monospace;
+    }
+    .wa-meta {
+      display: flex; justify-content: flex-end; align-items: center; gap: 3px;
+      margin-top: 2px; font-size: 10px; color: rgba(233,237,239,0.62); line-height: 1;
+    }
+    .wa-ticks { color: #53bdeb; font-size: 11px; letter-spacing: -1px; font-weight: 700; }
+    .wa-date-pill {
+      align-self: center; font-size: 10.5px; color: #8696a0; background: #182229;
+      padding: 3px 10px; border-radius: 8px; margin: 4px 0; box-shadow: 0 1px 1px rgba(0,0,0,0.2);
+    }
     .chat-composer {
-      margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
-      display: flex; flex-direction: column; gap: 7px; min-width: 0; max-width: 100%; flex-shrink: 0;
+      padding: 6px 8px 8px; background: #0b141a; border-top: 1px solid #1f2c34;
+      display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; flex-shrink: 0;
     }
     .chip-strip {
       display: flex; gap: 5px; overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch;
-      scrollbar-width: none; padding-bottom: 2px; max-width: 100%; min-width: 0;
+      scrollbar-width: none; padding-bottom: 1px; max-width: 100%; min-width: 0;
     }
     .chip-strip::-webkit-scrollbar { display: none; }
     .chip-btn {
-      flex: 0 0 auto; padding: 5px 10px; font-size: 11px; font-weight: 700;
-      border-radius: 999px; background: #0f1a33; color: #cbd5e1; border: 1px solid #263a61;
-      cursor: pointer; min-height: 30px;
+      flex: 0 0 auto; padding: 4px 10px; font-size: 11px; font-weight: 600;
+      border-radius: 999px; background: #202c33; color: #aebac1; border: 1px solid #2a3942;
+      cursor: pointer; min-height: 26px;
     }
-    .chip-btn.active { background: rgba(34,211,238,0.2); border-color: var(--cyan); color: #fff; }
+    .chip-btn.active { background: rgba(0,168,132,0.22); border-color: #00a884; color: #e9edef; }
     .chip-btn.task-active { background: rgba(250,204,21,0.2); border-color: var(--gold); color: #fef08a; }
-    .chat-input-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
-    .chat-input-row input { flex: 1; min-width: 0; margin: 0; font-size: 14px; padding: 10px 12px; border-radius: 999px; }
-    .chat-input-row button { flex: 0 0 auto; padding: 10px 16px; border-radius: 999px; }
+    .chat-input-row { display: flex; gap: 7px; align-items: center; min-width: 0; }
+    .wa-input-pill {
+      flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px;
+      background: #2a3942; border-radius: 999px; padding: 2px 6px 2px 12px;
+    }
+    .wa-input-pill input {
+      flex: 1; min-width: 0; margin: 0; font-size: 15px; padding: 9px 4px;
+      background: transparent; border: none; color: #e9edef; outline: none; min-height: 38px;
+    }
+    .wa-input-pill input::placeholder { color: #8696a0; }
+    .wa-mode-icon {
+      flex: 0 0 auto; width: 32px; height: 32px; min-height: 32px !important; padding: 0 !important;
+      border-radius: 50%; background: transparent; border: none; color: #aebac1; font-size: 15px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .wa-mode-icon.task-active { background: rgba(250,204,21,0.22); color: #facc15; }
+    .wa-send-btn {
+      flex: 0 0 auto; width: 44px; height: 44px; min-height: 44px !important; padding: 0 !important;
+      border-radius: 50% !important; background: #00a884 !important; color: #0b141a !important;
+      font-size: 18px; font-weight: 900; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.35); border: none;
+    }
     .task-tray {
-      display: none; flex-direction: column; gap: 5px; margin-top: 6px; flex-shrink: 0;
-      padding: 7px 8px; border-radius: 9px; background: rgba(15,23,42,0.85);
-      border: 1px solid rgba(250,204,21,0.3); max-height: 98px; overflow-y: auto; max-width: 100%; min-width: 0;
+      display: none; flex-direction: column; gap: 5px; flex-shrink: 0;
+      padding: 8px 10px; background: #182229; border-top: 1px solid #2a3942;
+      max-height: 112px; overflow-y: auto; max-width: 100%; min-width: 0;
     }
     .task-row {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      font-size: 11px; padding: 4px 6px; border-radius: 6px; background: #080f20; min-width: 0;
+      font-size: 11.5px; padding: 5px 7px; border-radius: 7px; background: #111b21; min-width: 0;
     }
     .task-done-btn {
-      flex: 0 0 auto; padding: 2px 7px; font-size: 10px; min-height: 24px; border-radius: 6px;
-      background: rgba(52,211,153,0.18); border: 1px solid rgba(52,211,153,0.5); color: #6ee7b7;
+      flex: 0 0 auto; padding: 2px 8px; font-size: 10px; min-height: 24px; border-radius: 6px;
+      background: rgba(0,168,132,0.22); border: 1px solid rgba(0,168,132,0.55); color: #5eead4;
     }
 
     /* Command Tabs */
@@ -695,20 +754,24 @@ OFFICE_HTML = r"""<!doctype html>
         </div>
       </div>
 
-      <!-- Live Meeting & Activity Feed -->
+      <!-- WhatsApp-style Team Chat -->
       <div class="card feed-panel" id="feedCard">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-shrink:0;">
-          <div style="min-width:0;">
-            <strong style="font-size:13.5px;">Team Chat</strong>
-            <div class="sub">Chat with your 8 agents, ask questions, or assign tasks</div>
+        <div class="wa-header">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <div class="wa-avatar">ZS</div>
+            <div style="min-width:0;">
+              <div class="wa-title">ZoomedSecrets Crew</div>
+              <div class="wa-sub"><span id="llmBadge">● AI Live</span> • 8 agents online</div>
+            </div>
           </div>
-          <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
-            <span id="llmBadge" class="pill gold" style="font-size:9.5px;padding:2px 7px;">Basic</span>
-            <span id="feedCount" class="pill" style="flex-shrink:0;">0 msgs</span>
+          <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
+            <button type="button" class="wa-task-toggle" id="taskToggleBtn" onclick="toggleTaskTray()" style="display:none;">📋 Tasks</button>
+            <span id="feedCount" style="display:none;">0 msgs</span>
           </div>
         </div>
         <div id="meetingFeed" class="feed-list">
-          <div class="muted">Say hi to the crew, ask a question, or assign a task below!</div>
+          <div class="wa-date-pill">Today</div>
+          <div class="muted" style="text-align:center;">Say hi to the crew or ask for new ideas!</div>
         </div>
         <div id="taskTray" class="task-tray"></div>
         <div class="chat-composer">
@@ -723,17 +786,13 @@ OFFICE_HTML = r"""<!doctype html>
             <button class="chip-btn" data-target="QualityReviewAgent" onclick="setChatTarget('QualityReviewAgent')">@QA</button>
             <button class="chip-btn" data-target="PublisherAgent" onclick="setChatTarget('PublisherAgent')">@Publish</button>
           </div>
-          <div class="chip-strip">
-            <button class="chip-btn active" id="modeAskBtn" onclick="setChatMode('question')">💬 Chat</button>
-            <button class="chip-btn" id="modeTaskBtn" onclick="setChatMode('task')">📋 Task</button>
-            <button class="chip-btn" onclick="quickFill('Why is my retention dropping in the first 3 seconds?','question')">Retention?</button>
-            <button class="chip-btn" onclick="quickFill('task: find 3 new Google Earth mystery cases','task')">Find cases</button>
-            <button class="chip-btn" onclick="quickFill('task: run meeting','task')">Run meeting</button>
-            <button class="chip-btn" onclick="quickFill('task: create short about Great Blue Hole','task')">Make Short</button>
-          </div>
           <form class="chat-input-row" onsubmit="event.preventDefault(); sendBossChat();">
-            <input id="chatInput" placeholder="Message your agents…" autocomplete="off" />
-            <button type="submit" id="chatSendBtn">Send</button>
+            <div class="wa-input-pill">
+              <input id="chatInput" placeholder="Message" autocomplete="off" />
+              <button type="button" id="modeAskBtn" style="display:none;" onclick="setChatMode('question')">Chat</button>
+              <button type="button" id="modeTaskBtn" class="wa-mode-icon" title="Toggle Task mode" onclick="setChatMode(chatMode === 'task' ? 'question' : 'task')">📋</button>
+            </div>
+            <button type="submit" id="chatSendBtn" class="wa-send-btn" aria-label="Send">➤</button>
           </form>
         </div>
       </div>
@@ -1034,6 +1093,37 @@ OFFICE_HTML = r"""<!doctype html>
       inp.focus();
     }
 
+    let taskTrayOpen = false;
+
+    function toggleTaskTray() {
+      taskTrayOpen = !taskTrayOpen;
+      const tray = document.getElementById('taskTray');
+      if (tray) tray.style.display = taskTrayOpen ? 'flex' : 'none';
+    }
+
+    function formatLocalTime(iso) {
+      if (!iso) return '';
+      try {
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return String(iso).slice(11, 16);
+        return new Intl.DateTimeFormat('en-GB', {
+          timeZone: tzName || 'Asia/Colombo',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).format(d);
+      } catch (e) {
+        return String(iso).slice(11, 16);
+      }
+    }
+
+    function formatChatText(raw) {
+      let safe = escapeHtml(String(raw || ''));
+      safe = safe.replace(/`([^`]+)`/g, '<code>$1</code>');
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      return safe;
+    }
+
     function renderMeetingFeed(msgs) {
       const feed = document.getElementById('meetingFeed');
       const countEl = document.getElementById('feedCount');
@@ -1048,34 +1138,28 @@ OFFICE_HTML = r"""<!doctype html>
         if (ra !== rb) return ra - rb;
         return String(a.msg_id || '').localeCompare(String(b.msg_id || ''));
       });
-      countEl.textContent = `${list.length} msgs`;
+      if (countEl) countEl.textContent = `${list.length} msgs`;
       if (!list.length) {
         if (window.__authRequired && !window.__fbUser) {
-          feed.innerHTML = '<div class="muted">Sign in with Google above to chat with your agents and assign manual tasks.</div>';
+          feed.innerHTML = '<div class="wa-date-pill">Today</div><div class="muted" style="text-align:center;">Sign in with Google above to chat with your crew.</div>';
         } else {
-          feed.innerHTML = '<div class="muted">Say hi to the crew, ask a question, or assign a task below!</div>';
+          feed.innerHTML = '<div class="wa-date-pill">Today</div><div class="muted" style="text-align:center;">Say hi to the crew or ask for new ideas!</div>';
         }
         return;
       }
-      feed.innerHTML = list.map(m => {
+      feed.innerHTML = '<div class="wa-date-pill">Today</div>' + list.map(m => {
         const isBoss = m.sender_role === 'boss' || m.agent_id === 'Boss';
-        const col = isBoss ? '#facc15' : (AGENT_COLORS[m.agent_id] || '#22d3ee');
-        const mono = AGENT_SHORT_MONO[m.agent_id] || 'AI';
-        const name = isBoss ? 'You (Boss)' : (m.agent_id || 'Agent').replace('Agent', '');
-        const verdict = m.verdict ? `<span class="pill" style="padding:1px 6px;font-size:9px;border-color:${col};color:${col};text-transform:uppercase;">${escapeHtml(String(m.verdict).replace(/_/g,' '))}</span>` : '';
-        const scoreTxt = m.score != null ? ` • ${Math.round(m.score)}/100` : '';
-        const topicTag = m.pitch_title ? `<div style="font-size:10px;color:#94a3b8;margin-bottom:2px;">Case: ${escapeHtml(m.pitch_title)}</div>` : '';
+        const col = AGENT_COLORS[m.agent_id] || '#53bdeb';
+        const name = (m.agent_id || 'Agent').replace('Agent', '');
+        const topicTag = m.pitch_title ? `<div class="wa-topic">${escapeHtml(m.pitch_title)}</div>` : '';
+        const tStr = formatLocalTime(m.timestamp);
+        const ticks = isBoss ? '<span class="wa-ticks">✓✓</span>' : '';
         return `
-          <div class="msg ${isBoss ? 'boss-msg' : ''}" style="${isBoss ? '' : `border-left-color:${col}`};display:flex;gap:8px;align-items:flex-start;">
-            ${isBoss ? '' : `<div style="min-width:25px;width:25px;height:25px;flex-shrink:0;border-radius:50%;background:${col};color:#05070f;font-size:9px;font-weight:900;display:flex;align-items:center;justify-content:center;margin-top:2px;">${mono}</div>`}
-            <div style="flex:1;min-width:0;max-width:100%;">
-              <div class="head-row">
-                <span style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;"><strong style="color:${col}">${escapeHtml(name)}${scoreTxt}</strong>${verdict}</span>
-                <span class="muted" style="font-size:10px;flex-shrink:0;">${(m.timestamp||'').slice(11,16)}</span>
-              </div>
-              ${topicTag}
-              <div style="overflow-wrap:anywhere;word-break:break-word;white-space:pre-line;">${escapeHtml(m.message)}</div>
-            </div>
+          <div class="msg ${isBoss ? 'boss-msg' : ''}">
+            ${isBoss ? '' : `<div class="wa-sender" style="color:${col};">${escapeHtml(name)}</div>`}
+            ${topicTag}
+            <div class="wa-body">${formatChatText(m.message)}</div>
+            <div class="wa-meta"><span>${tStr}</span>${ticks}</div>
           </div>
         `;
       }).join('');
@@ -1085,29 +1169,35 @@ OFFICE_HTML = r"""<!doctype html>
 
     function renderManualTasks(tasks) {
       const tray = document.getElementById('taskTray');
+      const toggleBtn = document.getElementById('taskToggleBtn');
       const active = (Array.isArray(tasks) ? tasks : []).filter(t => t.status !== 'cancelled').slice(0, 6);
       if (!active.length) {
+        if (toggleBtn) toggleBtn.style.display = 'none';
         tray.style.display = 'none';
         tray.innerHTML = '';
         return;
       }
-      tray.style.display = 'flex';
-      tray.innerHTML = `<div style="font-size:10px;font-weight:800;color:#facc15;letter-spacing:0.4px;">ASSIGNED MANUAL TASKS (${active.filter(t => t.status !== 'done').length} open)</div>` +
-        active.map(t => {
-          const isDone = t.status === 'done';
-          const who = (t.assigned_agent || '').replace('Agent', '');
-          return `
-            <div class="task-row">
-              <div style="min-width:0;flex:1;">
-                <strong style="color:${AGENT_COLORS[t.assigned_agent]||'#22d3ee'}">${escapeHtml(who)}</strong>:
-                <span style="${isDone ? 'text-decoration:line-through;opacity:0.65;' : ''}">${escapeHtml(t.instruction)}</span>
-              </div>
-              ${isDone
-                ? '<span class="pill ok" style="padding:1px 6px;font-size:9px;">DONE</span>'
-                : `<button class="task-done-btn" onclick="markTaskStatus('${t.task_id}','done')">✓ Done</button>`}
+      const openCount = active.filter(t => t.status !== 'done').length;
+      if (toggleBtn) {
+        toggleBtn.style.display = 'inline-flex';
+        toggleBtn.textContent = openCount > 0 ? `📋 ${openCount} open` : '📋 Tasks';
+      }
+      tray.style.display = taskTrayOpen ? 'flex' : 'none';
+      tray.innerHTML = active.map(t => {
+        const isDone = t.status === 'done';
+        const who = (t.assigned_agent || '').replace('Agent', '');
+        return `
+          <div class="task-row">
+            <div style="min-width:0;flex:1;">
+              <strong style="color:${AGENT_COLORS[t.assigned_agent]||'#22d3ee'}">${escapeHtml(who)}</strong>:
+              <span style="${isDone ? 'text-decoration:line-through;opacity:0.65;' : ''}">${escapeHtml(t.instruction)}</span>
             </div>
-          `;
-        }).join('');
+            ${isDone
+              ? '<span style="color:#00a884;font-size:10px;font-weight:700;">✓</span>'
+              : `<button class="task-done-btn" onclick="markTaskStatus('${t.task_id}','done')">Done</button>`}
+          </div>
+        `;
+      }).join('');
     }
     window.__renderManualTasks = renderManualTasks;
 
@@ -1129,13 +1219,11 @@ OFFICE_HTML = r"""<!doctype html>
       const badge = document.getElementById('llmBadge');
       if (badge && typeof data.llm_live === 'boolean') {
         if (data.llm_live) {
-          badge.className = 'pill ok';
+          badge.style.color = '#00a884';
           badge.textContent = '● AI Live';
-          badge.title = `Powered by ${data.llm_provider}`;
         } else {
-          badge.className = 'pill gold';
-          badge.textContent = 'Basic Mode';
-          badge.title = 'Add a Gemini API key to enable full human-like AI chat';
+          badge.style.color = '#facc15';
+          badge.textContent = '● Basic Mode';
         }
       }
     }
@@ -1154,8 +1242,8 @@ OFFICE_HTML = r"""<!doctype html>
       const typing = document.createElement('div');
       typing.id = 'typingBubble';
       typing.className = 'msg';
-      typing.style.cssText = 'opacity:0.78;border-left-color:#22d3ee;font-style:italic;';
-      typing.textContent = 'Thinking…';
+      typing.style.cssText = 'opacity:0.8;color:#8696a0;font-style:italic;';
+      typing.textContent = 'typing…';
       if (feed) { feed.appendChild(typing); feed.scrollTop = feed.scrollHeight; }
       try {
         const res = await authFetch('/api/chat/send', {
@@ -1176,7 +1264,7 @@ OFFICE_HTML = r"""<!doctype html>
         const oldTyping = document.getElementById('typingBubble');
         if (oldTyping) oldTyping.remove();
         btn.disabled = false;
-        btn.textContent = 'Send';
+        btn.textContent = '➤';
       }
     }
 
