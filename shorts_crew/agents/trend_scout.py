@@ -101,7 +101,7 @@ class TrendScoutAgent(BaseAgent):
                             angle=str(item.get("angle", "Real satellite anomaly explained")).strip(),
                             pillar=str(item.get("pillar", ctx.config.niche)).strip(),
                             hook_idea=str(item.get("hook_idea", f"Zoom into this spot on Google Earth: {title}.")).strip(),
-                            viral_score=float(item.get("viral_score", 82)),
+                            viral_score=float(re.search(r"(\d+(?:\.\d+)?)", str(item.get("viral_score", 82))).group(1)) if re.search(r"(\d+(?:\.\d+)?)", str(item.get("viral_score", 82))) else 82.0,
                             source=provider,
                             keywords=[str(k).strip() for k in item.get("keywords", [])][:5] or _extract_keywords(title),
                             metadata=item.get("metadata", {}) if isinstance(item.get("metadata"), dict) else {},

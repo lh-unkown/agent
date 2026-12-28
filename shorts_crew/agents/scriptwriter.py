@@ -1,10 +1,23 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ..models import SceneBeat, ShortJob, ShortScript
 from ..secrets_catalog import find_secret_by_title
 from .base import AgentContext, BaseAgent
+
+
+def _parse_duration_hint(val: Any, default: float = 6.5) -> float:
+    if isinstance(val, (int, float)):
+        return max(1.5, min(20.0, float(val)))
+    m = re.search(r"(\d+(?:\.\d+)?)", str(val or ""))
+    if m:
+        try:
+            return max(1.5, min(20.0, float(m.group(1))))
+        except ValueError:
+            pass
+    return default
 
 
 class ScriptwriterAgent(BaseAgent):
@@ -64,7 +77,7 @@ class ScriptwriterAgent(BaseAgent):
                             narration=narr,
                             on_screen_text=str(s.get("on_screen_text", narr[:52])).strip(),
                             visual_query=str(s.get("visual_query", " ".join(topic.keywords[:3]))).strip(),
-                            duration_hint=float(s.get("duration_hint", 6.5)),
+                            duration_hint=_parse_duration_hint(s.get("duration_hint", 6.5)),
                         )
                     )
                 if len(scenes) >= 3:
