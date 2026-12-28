@@ -378,14 +378,17 @@ def _cover_crop(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
 
 
 def _load_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    bundled_dir = Path(__file__).resolve().parent.parent / "assets" / "fonts"
     candidates = (
         [
+            str(bundled_dir / "DejaVuSans-Bold.ttf"),
             "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
             "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
         ]
         if bold
         else [
+            str(bundled_dir / "DejaVuSans.ttf"),
             "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         ]

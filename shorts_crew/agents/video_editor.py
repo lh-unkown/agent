@@ -411,12 +411,15 @@ def _probe_video(video_path: Path) -> dict[str, Any]:
     return result
 
 
-def _build_animated_preview_gif(job: ShortJob, out_dir: Path, max_width: int = 360) -> Path | None:
-    """Create a lightweight animated vertical GIF from scene frames for instant mobile preview."""
+def _build_animated_preview_gif(job: ShortJob, out_dir: Path, max_width: int = 480) -> Path | None:
+    """Create a crisp animated vertical GIF from scene frames for instant mobile preview."""
     if not job.visuals:
         return None
     try:
-        from PIL import Image, ImageDraw  # type: ignore
+        from PIL import Image, ImageDraw, ImageFont  # type: ignore
+
+        font_path = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
+        badge_font = ImageFont.truetype(str(font_path), 14) if font_path.exists() else ImageFont.load_default()
 
         frames = []
         durations_ms = []
@@ -431,12 +434,14 @@ def _build_animated_preview_gif(job: ShortJob, out_dir: Path, max_width: int = 3
                 new_h = max(1, int(round(rgb.height * ratio)))
                 resized = rgb.resize((max_width, new_h), Image.Resampling.LANCZOS)
                 draw = ImageDraw.Draw(resized)
-                # Subtle top pill indicating scene index in the mobile review preview
+                # Bottom-right pill so it never overlaps the top progress bar or channel header
                 badge = f"SCENE {idx}/{total}"
-                draw.rounded_rectangle([10, 10, 118, 32], radius=8, fill=(5, 7, 15))
-                draw.text((19, 15), badge, fill=(34, 211, 238))
-                frames.append(resized.convert("P", palette=Image.Palette.ADAPTIVE, colors=128))
-                dur_ms = int(max(900, min(4000, round(float(vis.duration_seconds) * 550))))
+                bx1, by1 = max_width - 118, new_h - 42
+                bx2, by2 = max_width - 14, new_h - 14
+                draw.rounded_rectangle([bx1, by1, bx2, by2], radius=8, fill=(5, 7, 15))
+                draw.text((bx1 + 12, by1 + 6), badge, font=badge_font, fill=(34, 211, 238))
+                frames.append(resized.convert("P", palette=Image.Palette.ADAPTIVE, colors=256))
+                dur_ms = int(max(1200, min(4200, round(float(vis.duration_seconds) * 550))))
                 durations_ms.append(dur_ms)
 
         if not frames:
