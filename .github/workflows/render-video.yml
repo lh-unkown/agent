@@ -3,13 +3,25 @@ name: Render Video (1080x1920 MP4)
 on:
   workflow_dispatch:
     inputs:
-      batch_id:
-        description: "Pitch batch ID to render"
+      topic:
+        description: "ZoomedSecrets topic or place to render"
         required: true
+        default: "The Bleeding Glacier Hidden in Antarctica"
+        type: string
+      voice:
+        description: "edge-tts voice name"
+        required: false
+        default: "en-US-AndrewMultilingualNeural"
+        type: string
+      batch_id:
+        description: "Optional batch ID (reference)"
+        required: false
+        default: ""
         type: string
       case_id:
-        description: "Case / pitch ID within the batch to render"
-        required: true
+        description: "Optional case/pitch ID (reference)"
+        required: false
+        default: ""
         type: string
 
 jobs:
@@ -25,8 +37,8 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install FFmpeg and fonts
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-liberation
 
       - name: Install Python dependencies
         run: |
@@ -37,15 +49,50 @@ jobs:
           if [ -f requirements.txt ]; then
             pip install -r requirements.txt
           fi
+          pip install edge-tts
 
-      - name: Render Short MP4
-        run: python -m shorts_crew.cli select "${{ inputs.batch_id }}" "${{ inputs.case_id }}"
+      - name: Render 1080x1920 Short MP4
+        env:
+          VOICE_PROVIDER: edge-tts
+          EDGE_TTS_VOICE: ${{ inputs.voice }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_DRIVE_FOLDER_ID: 1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E
+        run: |
+          python -m shorts_crew.cli run --topic "${{ inputs.topic }}"
+
+      - name: Upload to Google Drive (if GOOGLE_DRIVE_TOKEN_JSON secret is set)
+        env:
+          GOOGLE_DRIVE_TOKEN_JSON: ${{ secrets.GOOGLE_DRIVE_TOKEN_JSON }}
+          GOOGLE_DRIVE_FOLDER_ID: 1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E
+        run: |
+          if [ -z "$GOOGLE_DRIVE_TOKEN_JSON" ]; then
+            echo "GOOGLE_DRIVE_TOKEN_JSON secret not configured — skipping Drive auto-upload."
+            exit 0
+          fi
+          python -c '
+          import glob, json, os
+          from pathlib import Path
+          from shorts_crew.config import load_runtime_env
+          from shorts_crew.gdrive_export import export_job_to_drive
+          jobs = sorted(glob.glob("output/short_*"))
+          assert jobs, "No rendered job found"
+          out_dir = Path(jobs[-1])
+          meta = json.loads((out_dir / "metadata.json").read_text(encoding="utf-8")) if (out_dir / "metadata.json").exists() else {}
+          res = export_job_to_drive(
+              out_dir=out_dir,
+              job_id=out_dir.name,
+              title=meta.get("title", out_dir.name),
+              folder_id=os.getenv("GOOGLE_DRIVE_FOLDER_ID", ""),
+              env=load_runtime_env(),
+          )
+          print(json.dumps(res, indent=2))
+          '
 
       - name: Upload rendered MP4 and ZIP artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: rendered-short-${{ inputs.batch_id }}-${{ inputs.case_id }}
+          name: rendered-short-${{ github.run_number }}
           path: |
-            **/*.mp4
-            **/*.zip
+            output/**/*.mp4
+            output/**/*.zip
           if-no-files-found: warn
