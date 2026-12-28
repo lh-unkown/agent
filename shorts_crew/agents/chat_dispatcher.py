@@ -88,26 +88,46 @@ def resolve_target_agent(message: str, explicit_target: str = "auto") -> str:
     return "TrendScoutAgent"
 
 
+AGENT_PERSONAS: dict[str, str] = {
+    "TrendScoutAgent": "You're Scout, the curious, energetic Google Earth mystery hunter on the ZoomedSecrets team. You love finding bizarre coordinates, hidden islands, and strange desert shapes. Talk casually like a sharp creative teammate.",
+    "ScriptwriterAgent": "You're Script, the punchy storyteller who obsesses over the first 2 seconds of a YouTube Short. You speak concisely, suggest bold hooks, and keep energy high.",
+    "GrowthSEOAgent": "You're SEO, the calm, data-minded strategist focused on titles, retention, CTR, pinned comments, and posting times. Give practical opinions without corporate buzzwords.",
+    "VoiceoverAgent": "You're Voice, the audio director who cares about pacing, dramatic pauses, and deep narration tone. Friendly and creative.",
+    "VisualProducerAgent": "You're Visuals, the satellite imagery specialist obsessed with crisp Esri zooms, HUD reticles, and thumb-stopping cover frames.",
+    "VideoEditorAgent": "You're Editor, the detail-loving video cutter who handles Ken Burns zooms, captions, FFmpeg encoding, and mobile previews.",
+    "QualityReviewAgent": "You're QA, the honest second pair of eyes who spots weak hooks, blurry frames, or slow beats and speaks kindly but directly.",
+    "PublisherAgent": "You're Publish, the organized release manager tracking Google Drive reviews, exports, privacy settings, and YouTube upload schedules.",
+}
+
+
+def _normalize_stretched(text: str) -> str:
+    """Collapse repeated letters so 'hiii'/'heyy'/'hellooo' match cleanly."""
+    return re.sub(r"(.)\1{2,}", r"\1\1", text.lower()).strip()
+
+
 def _is_casual_chat(message: str) -> bool:
-    low = re.sub(r"[^a-z0-9\s']", " ", message.lower()).strip()
+    low = re.sub(r"[^a-z0-9\s']", " ", _normalize_stretched(message)).strip()
+    # Collapse double i/y/o/e on short single greetings like "hii", "heyy", "helloo"
+    squashed = re.sub(r"(.)\1+", r"\1", low)
     if not low or len(low.split()) > 10:
         return False
     casual_phrases = (
         "hi", "hello", "hey", "yo", "sup", "good morning", "good afternoon",
         "good evening", "gm", "whats up", "what's up", "what up", "wassup",
-        "whats going on", "what's going on", "how are you", "how r u",
+        "wasup", "whats going on", "what's going on", "how are you", "how r u",
         "how is it going", "how's it going", "hows it going", "boys", "team",
         "crew", "guys", "any news", "thanks", "thank you", "thx", "cool",
         "nice", "awesome", "great", "good job", "well done", "ok", "okay",
-        "bye", "see you", "gn", "good night",
+        "bye", "see you", "gn", "good night", "bro", "mates", "who is here",
+        "anyone here", "are you there",
     )
-    if low in casual_phrases:
+    if low in casual_phrases or squashed in casual_phrases:
         return True
-    words = set(low.split())
-    if words & {"hi", "hello", "hey", "yo", "gm", "morning", "thanks", "thx", "sup", "wassup"}:
-        if not (words & {"task", "create", "make", "find", "run", "build", "fix", "audit", "set", "export", "upload"}):
+    words = set(low.split()) | set(squashed.split())
+    if words & {"hi", "helo", "hello", "hey", "yo", "gm", "morning", "thanks", "thx", "sup", "wasup", "wassup"}:
+        if not (words & {"task", "create", "make", "find", "run", "build", "fix", "audit", "set", "export", "upload", "idea", "ideas", "short", "video", "case", "cases"}):
             return True
-    if any(p in low for p in ("whats going on", "what's going on", "whats up", "what's up", "how are you", "how's everyone", "what are you doing", "what you doing")):
+    if any(p in low for p in ("whats going on", "what's going on", "whats up", "what's up", "how are you", "how's everyone", "what are you doing", "what you doing", "how you doing")):
         return True
     return False
 
@@ -116,7 +136,7 @@ def detect_intent(message: str, explicit_mode: str = "auto") -> str:
     low = message.lower().strip()
     if low.startswith(("task:", "assign:", "/task ", "todo:", "do:")):
         return "task"
-    # Never turn a casual greeting like "Hello" or "Whats going on boys" into a task
+    # Never turn a casual greeting like "Hii" or "Whats going on boys" into a task
     if _is_casual_chat(message):
         return "question"
     if explicit_mode in ("task", "question"):
@@ -139,8 +159,9 @@ def handle_boss_message(
     message: str,
     explicit_target: str = "auto",
     explicit_mode: str = "auto",
+    recent_messages: list[dict[str, Any]] | None = None,
 ) -> ChatDispatchResult:
-    """Interpret Boss question or manual task assignment and produce an agent response (+ real action when matched)."""
+    """Interpret Boss question or manual task assignment and produce a human-like agent response (+ real action when matched)."""
     cleaned = message.strip()
     target = resolve_target_agent(cleaned, explicit_target)
     intent = detect_intent(cleaned, explicit_mode)
@@ -238,8 +259,8 @@ def handle_boss_message(
             task=task,
         )
 
-    # 2. Question / Problem troubleshooting reply
-    reply = _answer_question(director, target, cleaned)
+    # 2. Question / conversation / problem reply (with recent chat memory)
+    reply = _answer_question(director, target, cleaned, recent_messages=recent_messages)
     return ChatDispatchResult(
         target_agent=target,
         intent="question",
@@ -273,102 +294,175 @@ def _record_task(
 
 def _llm_or_template_task_ack(director: AgentGroupDirector, agent_id: str, task_text: str) -> str:
     if director.llm.is_live():
+        persona = AGENT_PERSONAS.get(agent_id, f"You are {agent_id} at ZoomedSecrets HQ.")
         system_prompt = (
-            f"You are {agent_id} at ZoomedSecrets HQ (a Google Earth mystery YouTube Shorts team). "
-            "The Boss just assigned you a manual task. Return JSON with key 'reply' (1-2 short action-focused sentences confirming what you will do)."
+            f"{persona}\n"
+            "The Boss just assigned you a task. Reply naturally in 1-2 short, friendly sentences like a real teammate taking ownership. No JSON, no quotes around the task unless natural."
         )
-        data, _ = director.llm.generate_json(system_prompt, f"Task: {task_text}", temperature=0.6)
-        if data and data.get("reply"):
-            return str(data["reply"]).strip()
+        text, _ = director.llm.generate_chat(system_prompt, [{"role": "user", "content": f"Task: {task_text}"}], temperature=0.8)
+        if text:
+            return text
     role_short = agent_id.replace("Agent", "")
-    return f"Got it, Boss! Logged this task under {role_short}: \"{task_text}\". Moving it to active work on the floor — mark it Done once reviewed."
+    return f"On it, Boss! I've got \"{task_text}\" on my desk now — I'll mark it in progress and you can tap Done once you're happy with it. — {role_short}"
 
 
-def _answer_question(director: AgentGroupDirector, agent_id: str, question: str) -> str:
+def _build_chat_history(recent_messages: list[dict[str, Any]] | None, current_message: str) -> list[dict[str, str]]:
+    turns: list[dict[str, str]] = []
+    for m in (recent_messages or [])[-12:]:
+        body = str(m.get("message", "")).strip()
+        if not body:
+            continue
+        is_boss = m.get("sender_role") == "boss" or m.get("agent_id") == "Boss"
+        speaker = "Boss" if is_boss else str(m.get("agent_id", "Agent")).replace("Agent", "")
+        turns.append({
+            "role": "user" if is_boss else "assistant",
+            "content": body if is_boss else f"[{speaker}]: {body}",
+        })
+    if not turns or turns[-1].get("content") != current_message:
+        turns.append({"role": "user", "content": current_message})
+    return turns
+
+
+def _pick_non_repeating(options: list[str], recent_messages: list[dict[str, Any]] | None) -> str:
+    import random
+
+    last_agent_texts = {
+        str(m.get("message", "")).strip()
+        for m in (recent_messages or [])[-6:]
+        if m.get("sender_role") != "boss" and m.get("agent_id") != "Boss"
+    }
+    fresh = [o for o in options if o.strip() not in last_agent_texts]
+    return random.choice(fresh or options)
+
+
+def _answer_question(
+    director: AgentGroupDirector,
+    agent_id: str,
+    question: str,
+    recent_messages: list[dict[str, Any]] | None = None,
+) -> str:
     stats = director.store.get_summary_stats()
-    if director.llm.is_live():
-        system_prompt = (
-            f"You are {agent_id} on the ZoomedSecrets YouTube Shorts team (@ZoomedSecrets, mysterious Google Earth places). "
-            "Answer the Boss's question or problem directly in 2-4 crisp, practical sentences. Return JSON only with key 'reply'."
-        )
-        user_prompt = (
-            f"Channel: {director.config.channel_name} ({director.config.channel_handle})\n"
-            f"Morning pitch time: {director.config.schedule.morning_pitch_time} {director.config.schedule.timezone}\n"
-            f"Stats: {stats}\n"
-            f"Question/problem: {question}"
-        )
-        data, _ = director.llm.generate_json(system_prompt, user_prompt, temperature=0.65)
-        if data and data.get("reply"):
-            return str(data["reply"]).strip()
+    role_short = agent_id.replace("Agent", "")
 
+    if director.llm.is_live():
+        persona = AGENT_PERSONAS.get(agent_id, f"You are {role_short} on the ZoomedSecrets YouTube Shorts team.")
+        system_prompt = (
+            f"{persona}\n"
+            f"Channel: {director.config.channel_name} ({director.config.channel_handle}) — {director.config.niche}.\n"
+            f"Morning pitch roundtable: {director.config.schedule.morning_pitch_time} ({director.config.schedule.timezone}).\n"
+            f"Live HQ stats: {stats['total_jobs']} Short(s) built, {stats['pending_pitch_batches']} pitch batch(es) waiting for Boss review.\n"
+            "Rules:\n"
+            "- Sound genuinely human, warm, sharp, and natural — like a real creative teammate texting in a studio group chat.\n"
+            "- Never repeat previous replies word-for-word, never echo back the user's message robotically, and never use bracketed tags like [TrendScout].\n"
+            "- Remember earlier messages in the conversation and build on them.\n"
+            "- Keep replies concise and readable on a phone (2-5 short sentences or quick bullets).\n"
+            "- If the Boss asks for ideas, pitch 2-3 specific mysterious Google Earth places with quick viral hook angles!"
+        )
+        history = _build_chat_history(recent_messages, question)
+        text, _ = director.llm.generate_chat(system_prompt, history, temperature=0.9)
+        if text:
+            return text
+
+    # ---- Smart non-repeating offline fallback (used only when no LLM API key is configured) ----
     low = question.lower()
-    clean_low = re.sub(r"[^a-z0-9\s']", " ", low).strip()
+    clean_low = re.sub(r"[^a-z0-9\s']", " ", _normalize_stretched(low)).strip()
+
+    # Actually brainstorm real cases when asked for new ideas!
+    if any(k in low for k in ("new idea", "any idea", "give me idea", "more idea", "suggest", "topic", "next short", "next video", "what should we make", "what to make", "fresh case", "mystery place")):
+        ideas = director.brainstorm(count=3)
+        lines = []
+        for i, idea in enumerate(ideas, start=1):
+            coords = idea.metadata.get("coordinates_label", "") if isinstance(idea.metadata, dict) else ""
+            hook = f' — Hook: "{idea.hook_idea}"' if idea.hook_idea else ""
+            lines.append(f"{i}. {idea.title}" + (f" ({coords})" if coords else "") + hook)
+        intro = _pick_non_repeating(
+            [
+                "Just pulled 3 wild places straight off the map for you, Boss:",
+                "Here are 3 fresh Google Earth mysteries I'd shoot next:",
+                "Ooh good timing — check these 3 high-curiosity coordinates:",
+            ],
+            recent_messages,
+        )
+        return intro + "\n" + "\n".join(lines) + "\n\nWhich one catches your eye? Tell me `create short: <title>` and we'll get moving."
+
     if any(k in clean_low for k in ("thanks", "thank you", "thx", "awesome", "great", "good job", "well done", "nice")):
-        return "Anytime, Boss! Just shout if you want us to pull fresh coordinates, tune a script, or get a Short ready for Drive review."
+        return _pick_non_repeating(
+            [
+                "Anytime, Boss! Always got your back.",
+                "Happy to help! Just yell when you want the next batch of ideas.",
+                "Appreciate that, Boss — ready whenever you are!",
+            ],
+            recent_messages,
+        )
     if any(k in clean_low for k in ("bye", "see you", "good night", "gn")):
-        return f"Night, Boss! We'll keep HQ warm and be ready for the {director.config.schedule.morning_pitch_time} morning pitch. Rest well!"
-    if any(k in clean_low for k in ("whats going on", "what's going on", "whats up", "what's up", "what are you doing", "what you doing", "any news", "how is it going", "how's it going", "hows it going")):
-        return (
-            f"Hey Boss! All 8 of us are in the office right now — grabbing tea and scouting fresh Google Earth mysteries. "
-            f"So far we have {stats['total_jobs']} Short(s) built, {stats['pending_pitch_batches']} pitch batch(es) waiting in your inbox, "
-            f"and our next roundtable is set for {director.config.schedule.morning_pitch_time} ({director.config.schedule.timezone}). "
-            "Want us to brainstorm new cases or build a Short?"
+        return f"Night, Boss! We'll keep HQ warm and see you at the {director.config.schedule.morning_pitch_time} pitch."
+    if any(k in clean_low for k in ("whats going on", "what's going on", "whats up", "what's up", "what are you doing", "what you doing", "any news", "how is it going", "how's it going", "hows it going", "how you doing")):
+        return _pick_non_repeating(
+            [
+                f"Quiet moment at HQ, Boss — grabbing tea and scanning satellite tiles. {stats['total_jobs']} Short(s) built so far, {stats['pending_pitch_batches']} batch(es) waiting in Pitches. What's the plan today?",
+                f"All good here! Script's polishing hooks, Visuals is checking map zooms, and our next pitch meeting is {director.config.schedule.morning_pitch_time} ({director.config.schedule.timezone}). Want us to pull fresh cases?",
+                f"Pretty chill right now — we're ready whenever you give the word. Got {stats['pending_pitch_batches']} pending pitch batch(es) and {stats['total_jobs']} finished job(s). Feeling like brainstorming?",
+            ],
+            recent_messages,
         )
     if _is_casual_chat(question):
-        return (
-            "Hey Boss! Good to see you in HQ 👋 "
-            "The crew is online and ready — ask me anything about your Shorts, retention, or Google Drive reviews, "
-            "or just tell us to find fresh Earth mysteries!"
+        return _pick_non_repeating(
+            [
+                "Hey Boss! 👋 Good to hear from you — what are we working on today?",
+                "Yo Boss! The crew's around. Need fresh Google Earth ideas or want to check on a video?",
+                "Hey! Just hanging by the map desk. Got a mystery place in mind, or want me to pitch 3?",
+                "Sup Boss! Ready to roll whenever you are.",
+            ],
+            recent_messages,
         )
     if any(k in low for k in ("retention", "watch time", "drop", "hook")):
         return (
-            "To fix early drop-off: start frame 1 directly on the zoomed satellite anomaly with a bold ≤12-word hook "
-            "(no intro greeting), show the GPS coordinates badge immediately, and keep each scene beat under 6 seconds."
+            "Honestly the first 1.5 seconds make or break it. Open straight on the zoomed-in anomaly with zero greeting, "
+            "flash the GPS coordinates immediately, and punch out a sharp ≤12-word hook so viewers stop scrolling."
         )
     if any(k in low for k in ("view", "grow", "viral", "algorithm", "comment", "ctr")):
         return (
-            "Best growth lever for ZoomedSecrets: post Shorts consistently with curiosity titles under 55 chars, "
-            "put the exact Google Earth coordinates in the pinned comment so viewers replay & comment, "
-            "and test 2 hook variants on your top-scoring mystery cases."
+            "For ZoomedSecrets, two things drive replays best: curiosity titles under 55 chars, and dropping the exact Google Earth "
+            "coordinates in the pinned comment so people go look it up and come back to comment."
         )
     if any(k in low for k in ("ffmpeg", "mp4", "render", "video")):
         return (
-            "On the free cloud sandbox, FFmpeg isn't bundled so the cloud generates scripts, GPS satellite frames, "
-            "animated preview.gif, voiceover, captions (SRT/ASS), SEO, and QA checks. To encode final 1080×1920 MP4s with burned captions, "
-            "run `python -m shorts_crew.cli select <batch_id> <case_id>` on your Windows PC where FFmpeg 9.1 is installed."
+            "The free cloud sandbox doesn't bundle FFmpeg, so it builds your animated preview.gif, voiceover, satellite frames, "
+            "captions (SRT/ASS), SEO, and QA checks. For final 1080×1920 MP4 encoding, run `python -m shorts_crew.cli select <batch_id> <case_id>` on your Windows PC where FFmpeg 9.1 is installed."
         )
     if any(k in low for k in ("voice", "tts", "audio", "sound")):
         return (
-            "For cinematic human narration on ZoomedSecrets, install `edge-tts` (`pip install edge-tts`) "
-            "and set `EDGE_TTS_VOICE=en-US-AndrewMultilingualNeural` in `.env` — it gives deep mystery-style delivery for free."
+            "If you want that deep cinematic mystery voice for free, install `edge-tts` (`pip install edge-tts`) "
+            "and use `EDGE_TTS_VOICE=en-US-AndrewMultilingualNeural` — sounds way better than default robotic voices."
         )
     if any(k in low for k in ("drive", "export", "review", "bundle", "download")):
         from ..gdrive_export import get_drive_folder_url
         url = get_drive_folder_url(director.config.publishing.gdrive_folder_id)
         return (
-            "Your videos wait in the Queue tab for mobile review before exporting. "
-            "Open any Short to watch the animated preview + listen to narration audio, then tap "
-            "'Approve & Export to Drive' to package or save it to ZoomedSecrets Exports "
-            f"({url})."
+            "Everything waits in the Queue tab so you can watch the preview and listen to narration on your phone first. "
+            f"Once it looks good, tap 'Approve & Export to Drive' to save it to ZoomedSecrets Exports ({url})."
         )
     if any(k in low for k in ("upload", "youtube", "oauth", "publish")):
         return (
-            "To enable direct YouTube uploads, place your Google Cloud OAuth Desktop JSON at `secrets/client_secret.json`, "
-            "install `google-api-python-client google-auth-oauthlib google-auth-httplib2`, and keep default privacy on `private` to review first."
+            "Whenever you're ready for direct YouTube uploads, drop your OAuth Desktop JSON at `secrets/client_secret.json` "
+            "and keep default privacy on `private` so nothing goes public before your review."
         )
     if any(k in low for k in ("satellite", "coordinate", "map", "image")):
         return (
-            "Satellite visuals pull live Esri World Imagery mosaics automatically when a case includes `lat/lon/zoom` metadata. "
-            "If you want extra variety, add a free `PEXELS_API_KEY` in `.env` or add new coordinates inside `shorts_crew/secrets_catalog.py`."
+            "We pull live Esri World Imagery mosaics automatically from each case's `lat/lon/zoom` metadata. "
+            "You can add your own wild locations anytime in `shorts_crew/secrets_catalog.py`."
         )
     if any(k in low for k in ("status", "error", "problem", "fail")):
         return (
-            f"Here's the quick HQ snapshot, Boss: {stats['total_jobs']} job(s) built, {stats['pending_pitch_batches']} pitch batch(es) waiting at Boss Cabin, "
-            f"next meeting at {director.config.schedule.morning_pitch_time} ({director.config.schedule.timezone}). "
-            "If something looks broken, paste the exact error here and we'll help you sort it out!"
+            f"Quick HQ check: {stats['total_jobs']} job(s) built, {stats['pending_pitch_batches']} pitch batch(es) waiting, "
+            f"next meeting {director.config.schedule.morning_pitch_time} ({director.config.schedule.timezone}). "
+            "If something threw an error, paste it here and we'll look together."
         )
-    role_short = agent_id.replace("Agent", "")
-    return (
-        f"Gotcha, Boss — I'm {role_short}. I heard \"{question}\"!\n"
-        "Ask me about ideas, hooks, retention, voiceover, or Drive exports, or switch to 📋 Task if you want me to jump on something right now."
+    return _pick_non_repeating(
+        [
+            "I'm running in basic offline mode right now (no Gemini AI key connected on the cloud yet), so my freeform thinking is limited! Add a free Gemini API key to unlock real human-like conversations with all 8 of us — or ask me for 'new ideas', retention tips, or Drive help anytime.",
+            "Right now we don't have a live AI brain (like Gemini) hooked up to this cloud server, so I can only handle specific stuff like pulling new Google Earth ideas, retention tips, or running tasks. Once a Gemini key is added, we can actually brainstorm freely like a real studio team!",
+        ],
+        recent_messages,
     )
+

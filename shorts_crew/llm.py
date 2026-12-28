@@ -64,6 +64,67 @@ class LLMClient:
             pass
         return None, "template"
 
+    def generate_chat(
+        self,
+        system_prompt: str,
+        messages: list[dict[str, str]],
+        temperature: float = 0.85,
+    ) -> tuple[str | None, str]:
+        """Multi-turn conversational reply returning (plain_text_or_none, provider_used)."""
+        if self.active_provider == "template":
+            return None, "template"
+        try:
+            if self.active_provider == "gemini":
+                url = (
+                    f"https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"{self.env.gemini_model}:generateContent?key={self.env.gemini_api_key}"
+                )
+                contents = [
+                    {
+                        "role": "model" if m.get("role") == "assistant" else "user",
+                        "parts": [{"text": str(m.get("content", ""))}],
+                    }
+                    for m in messages
+                    if str(m.get("content", "")).strip()
+                ]
+                payload = {
+                    "system_instruction": {"parts": [{"text": system_prompt}]},
+                    "contents": contents or [{"role": "user", "parts": [{"text": "Hello"}]}],
+                    "generationConfig": {"temperature": temperature, "maxOutputTokens": 420},
+                }
+                data = _post_json(url, payload, headers={"Content-Type": "application/json"})
+                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                return (text or None), "gemini"
+            if self.active_provider == "openai":
+                url = f"{self.env.openai_base_url}/chat/completions"
+                oai_msgs = [{"role": "system", "content": system_prompt}] + [
+                    {"role": m.get("role", "user"), "content": str(m.get("content", ""))}
+                    for m in messages
+                    if str(m.get("content", "")).strip()
+                ]
+                payload = {"model": self.env.openai_model, "temperature": temperature, "messages": oai_msgs}
+                data = _post_json(
+                    url,
+                    payload,
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.env.openai_api_key}"},
+                )
+                text = str(data["choices"][0]["message"]["content"]).strip()
+                return (text or None), "openai"
+            if self.active_provider == "ollama":
+                url = f"{self.env.ollama_host}/api/chat"
+                oll_msgs = [{"role": "system", "content": system_prompt}] + [
+                    {"role": m.get("role", "user"), "content": str(m.get("content", ""))}
+                    for m in messages
+                    if str(m.get("content", "")).strip()
+                ]
+                payload = {"model": self.env.ollama_model, "stream": False, "options": {"temperature": temperature}, "messages": oll_msgs}
+                data = _post_json(url, payload, headers={"Content-Type": "application/json"})
+                text = str(data["message"]["content"]).strip()
+                return (text or None), "ollama"
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, json.JSONDecodeError):
+            pass
+        return None, "template"
+
     def _call_gemini(self, system_prompt: str, user_prompt: str, temperature: float) -> str:
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"

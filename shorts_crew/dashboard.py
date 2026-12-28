@@ -383,6 +383,8 @@ def create_app() -> FastAPI:
             "banner": snap.get("banner"),
             "meeting_feed": feed,
             "tasks": tasks,
+            "llm_live": director.llm.is_live(),
+            "llm_provider": director.llm.active_provider,
             "timestamp": snap.get("timestamp"),
         }
 
@@ -401,6 +403,23 @@ def create_app() -> FastAPI:
             state["owner_uid"] = owner_id
 
         director = get_director()
+        recent_history = director.store.list_chat_messages(limit=12)
+        if not recent_history and get_firestore_admin_client() is not None:
+            try:
+                db = get_firestore_admin_client()
+                docs = list(
+                    db.collection("office_messages")
+                    .where("ownerId", "==", owner_id)
+                    .limit(20)
+                    .stream()
+                )
+                recent_history = sorted(
+                    [d.to_dict() for d in docs],
+                    key=lambda x: (str(x.get("timestamp", "")), 0 if x.get("sender_role") == "boss" else 1),
+                )[-12:]
+            except Exception:
+                pass
+
         # 1. Record & broadcast Boss message immediately
         boss_entry = GLOBAL_OFFICE_HUB.post_chat_entry(
             agent_id="Boss",
@@ -411,12 +430,13 @@ def create_app() -> FastAPI:
         director.store.save_chat_message(boss_entry)
         _sync_message_to_firestore(boss_entry, owner_id)
 
-        # 2. Dispatch to specialist agent (answers problem OR creates/runs manual task)
+        # 2. Dispatch to specialist agent with conversation memory
         result = handle_boss_message(
             director=director,
             message=msg_text,
             explicit_target=req.target_agent,
             explicit_mode=req.mode,
+            recent_messages=recent_history + [boss_entry],
         )
 
         # 3. Record & broadcast Agent reply
@@ -973,7 +993,14 @@ def create_app() -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
-        return HTMLResponse(OFFICE_HTML)
+        return HTMLResponse(
+            OFFICE_HTML,
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
 
     return app
 

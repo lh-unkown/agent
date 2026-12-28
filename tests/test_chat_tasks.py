@@ -132,15 +132,21 @@ class TestBossChatAndManualTasks(unittest.TestCase):
             self.assertIsNotNone(custom.task)
 
             # Casual greetings / banter never get accidentally turned into tasks even if Task toggle was left on
-            hi = handle_boss_message(director, "Hello", explicit_mode="question")
+            hi = handle_boss_message(director, "Hii", explicit_mode="question")
             self.assertEqual(hi.intent, "question")
             self.assertIsNone(hi.task)
-            self.assertIn("hey boss", hi.reply_text.lower())
+            self.assertTrue(any(w in hi.reply_text.lower() for w in ("hey", "yo", "sup", "boss")))
+
+            # Asking "What new ideas" returns real Google Earth cases (not generic fallback!)
+            ideas_q = handle_boss_message(director, "What new ideas", explicit_mode="question")
+            self.assertEqual(ideas_q.intent, "question")
+            self.assertIn("1.", ideas_q.reply_text)
+            self.assertIn("2.", ideas_q.reply_text)
 
             boys = handle_boss_message(director, "Whats going on boys", explicit_mode="task")
             self.assertEqual(boys.intent, "question")
             self.assertIsNone(boys.task)
-            self.assertIn("boss", boys.reply_text.lower())
+            self.assertTrue(len(boys.reply_text) > 20)
 
     def test_dashboard_chat_and_task_endpoints(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
