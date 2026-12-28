@@ -11,9 +11,10 @@
         "niche": { "type": "string", "description": "Channel niche description", "maxLength": 300 },
         "cta_style": { "type": "string", "description": "Closing call-to-action line", "maxLength": 300 },
         "timezone": { "type": "string", "description": "IANA timezone", "maxLength": 80 },
-        "morning_pitch_time": { "type": "string", "description": "HH:MM daily meeting time", "maxLength": 10, "pattern": "^[0-9]{2}:[0-9]{2}$" },
-        "pitches_per_morning": { "type": "number", "description": "Count of pitched cases (2-8)" },
+        "morning_pitch_time": { "type": "string", "description": "HH:MM daily meeting time (24h)", "maxLength": 5, "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "pitches_per_morning": { "type": "integer", "description": "Count of pitched cases (2-8)" },
         "auto_morning_meeting": { "type": "boolean", "description": "Whether daily roundtable auto-runs" },
+        "gdrive_folder_id": { "type": "string", "description": "Linked Google Drive export folder ID", "maxLength": 128 },
         "updatedAt": { "type": "string", "description": "ISO-8601 timestamp", "maxLength": 64 }
       },
       "required": ["ownerId", "channel_name", "channel_handle", "niche", "timezone", "morning_pitch_time"]
@@ -66,6 +67,7 @@
         "message": { "type": "string", "maxLength": 2000 },
         "pitch_title": { "type": "string", "maxLength": 200 },
         "verdict": { "type": "string", "maxLength": 40 },
+        "score": { "type": "number" },
         "task_id": { "type": "string", "maxLength": 80 },
         "timestamp": { "type": "string", "maxLength": 64 }
       },

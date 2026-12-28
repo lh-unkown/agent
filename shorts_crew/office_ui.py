@@ -482,6 +482,44 @@ OFFICE_HTML = r"""<!doctype html>
         display: none; align-items: center; justify-content: center; padding: 0 4px;
       }
     }
+
+    /* Mobile Pre-Export Review & Google Drive Styles */
+    .drive-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 10px 12px; margin-bottom: 12px; border-radius: 12px;
+      background: linear-gradient(90deg, rgba(16,185,129,0.12), rgba(34,211,238,0.08));
+      border: 1px solid rgba(52,211,153,0.38);
+      font-size: 12px;
+    }
+    .review-stage {
+      background: #040710; border: 1px solid var(--border); border-radius: 14px;
+      padding: 10px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .review-stage img.preview-anim {
+      width: 100%; max-height: 500px; object-fit: contain; border-radius: 10px; background: #000;
+    }
+    .review-audio { width: 100%; height: 40px; border-radius: 10px; }
+    .storyboard-strip {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch;
+    }
+    .storyboard-thumb {
+      width: 68px; height: 120px; object-fit: cover; border-radius: 8px;
+      border: 2px solid transparent; flex: 0 0 auto; cursor: pointer; background: #0c1428;
+    }
+    .storyboard-thumb.active { border-color: var(--cyan); }
+    .review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .review-actions button, .review-actions a.btn-link {
+      min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      text-decoration: none; border-radius: 10px; padding: 8px 13px; font-weight: 700; font-size: 12px;
+    }
+    a.btn-link {
+      background: #172342; color: var(--text); border: 1px solid rgba(34,211,238,0.35);
+    }
+    .drive-result {
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.4);
+      font-size: 12px; line-height: 1.45; display: none;
+    }
   </style>
 </head>
 <body data-mview="office">
@@ -718,8 +756,15 @@ OFFICE_HTML = r"""<!doctype html>
         <div id="pitchGrid" class="pitch-grid"></div>
       </div>
 
-      <!-- Tab 2: Production Queue -->
+      <!-- Tab 2: Production Queue & Mobile Review -->
       <div id="tab-queue" class="tab-pane">
+        <div class="drive-bar" id="driveBar">
+          <div>
+            <strong style="color:#34d399;">☁ Google Drive Export Folder Linked</strong>
+            <div class="muted" id="driveBarSub">ZoomedSecrets Exports — review each video on mobile before approving export.</div>
+          </div>
+          <a id="driveHeaderLink" class="btn-link" href="https://drive.google.com/drive/folders/1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E" target="_blank" rel="noopener">Open Drive Folder ↗</a>
+        </div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Job ID</th><th>Title</th><th>QA</th><th>Status</th><th>Publish</th><th>Created</th></tr></thead>
@@ -730,19 +775,29 @@ OFFICE_HTML = r"""<!doctype html>
         <div id="jobDetail" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
           <div class="top-bar">
             <div><h3 id="detailTitle" style="margin:0;font-size:15px;"></h3><div id="detailMeta" class="muted"></div></div>
-            <div class="row">
-              <button class="ok" onclick="setJobStatus('approved')">✓ Approve Video</button>
-              <button class="danger" onclick="setJobStatus('rejected')">✕ Reject</button>
+            <div class="review-actions">
+              <button class="gold" id="exportDriveBtn" onclick="exportJobToDrive()">✓ Approve &amp; Export to Drive</button>
+              <button class="danger" onclick="setJobStatus('rejected')">✕ Reject / Revise</button>
             </div>
           </div>
+          <div id="driveResultBox" class="drive-result"></div>
           <div class="preview-grid">
-            <div>
-              <video id="detailVideo" controls playsinline></video>
-              <img id="detailThumb" style="display:none;width:100%;border-radius:12px;border:1px solid var(--border);" alt="Short cover preview" />
-              <div id="detailLinks" class="row" style="margin-top:8px;"></div>
+            <div class="review-stage">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span class="pill cyan" id="previewModePill">Mobile Review Preview</span>
+                <span class="muted" id="previewDurationTxt" style="font-size:11px;"></span>
+              </div>
+              <video id="detailVideo" controls playsinline style="display:none;"></video>
+              <img id="detailThumb" class="preview-anim" style="display:none;" alt="Short visual preview" />
+              <div id="previewEmptyMsg" class="muted" style="display:none;padding:18px 8px;text-align:center;">
+                Script, SEO, and QA summary are synced. Render or generate media on this device to play video/audio preview here.
+              </div>
+              <audio id="detailAudio" class="review-audio" controls preload="metadata" style="display:none;"></audio>
+              <div id="storyboardStrip" class="storyboard-strip" style="display:none;"></div>
+              <div id="detailLinks" class="review-actions"></div>
             </div>
             <div>
-              <div class="muted"><strong>SEO Description, Coordinates & Tags</strong></div><pre id="detailSeo"></pre>
+              <div class="muted"><strong>SEO Description, Coordinates &amp; Tags</strong></div><pre id="detailSeo"></pre>
               <div class="muted"><strong>QA Scorecard</strong></div><pre id="detailQa"></pre>
               <div class="muted"><strong>Agent Handoff Trace</strong></div><pre id="detailEvents"></pre>
             </div>
@@ -756,7 +811,7 @@ OFFICE_HTML = r"""<!doctype html>
         <div class="grid-2" style="margin-top:8px;">
           <div><label>Custom Topic (optional)</label><input id="directTopic" placeholder="e.g. Point Nemo: The Loneliest Spot on Planet Earth" /></div>
           <div class="row" style="align-items:flex-end;">
-            <div style="flex:1"><label>Upload Mode</label><select id="directDryRun"><option value="true">Dry-Run Local Bundle</option><option value="false">Live YouTube Upload</option></select></div>
+            <div style="flex:1"><label>Upload Mode</label><select id="directDryRun"><option value="true">Review Bundle (Approve Before Export)</option><option value="false">Live YouTube Upload</option></select></div>
             <div style="flex:1"><label>Privacy</label><select id="directPrivacy"><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></div>
           </div>
         </div>
@@ -771,12 +826,17 @@ OFFICE_HTML = r"""<!doctype html>
             <label>Handle</label><input id="cfgHandle" />
             <label>Niche</label><input id="cfgNiche" />
             <label>CTA Style</label><input id="cfgCta" />
+            <label>Google Drive Export Folder ID</label><input id="cfgDriveFolderId" placeholder="1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E" />
           </div>
           <div>
             <label>Timezone (e.g. Asia/Colombo)</label><input id="cfgTz" />
             <label>Daily Morning Pitch Time (HH:MM, 24h)</label><input id="cfgPitchTime" placeholder="07:30" />
             <label>Cases Pitched Every Morning</label><input id="cfgPitchCount" type="number" min="2" max="8" />
             <label>Auto-run Morning Meeting Daily</label><select id="cfgAutoMeeting"><option value="true">Enabled</option><option value="false">Paused</option></select>
+            <div style="margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="pill ok" id="cfgDriveStatusPill">☁ Drive Linked</span>
+              <a id="cfgDriveOpenLink" class="btn-link" style="padding:5px 10px;font-size:11px;text-decoration:none;border-radius:99px;" href="https://drive.google.com/drive/folders/1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E" target="_blank" rel="noopener">Open ZoomedSecrets Exports ↗</a>
+            </div>
           </div>
         </div>
         <div class="row" style="margin-top:14px;"><button class="secondary" onclick="saveConfig()">Save Office & Channel Config</button><span id="cfgStatus" class="muted"></span></div>
@@ -1275,30 +1335,154 @@ OFFICE_HTML = r"""<!doctype html>
     }
     window.__loadJobs = loadJobs;
 
-    async function selectJob(jobId) {
+    async function getMediaTokenSuffix() {
+      if (!window.__fbGetToken) return '';
+      try {
+        const tok = await window.__fbGetToken();
+        return tok ? `?token=${encodeURIComponent(tok)}` : '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function previewFrame(url, el) {
+      const vid = document.getElementById('detailVideo');
+      const thumb = document.getElementById('detailThumb');
+      vid.style.display = 'none';
+      vid.pause();
+      thumb.style.display = 'block';
+      thumb.src = url;
+      document.getElementById('previewModePill').textContent = 'Frame Preview';
+      document.querySelectorAll('.storyboard-thumb').forEach(i => i.classList.remove('active'));
+      if (el) el.classList.add('active');
+    }
+
+    async function selectJob(jobId, preserveDriveBox = false) {
       if (!(await ensureSignedIn())) return;
       currentJobId = jobId;
       const res = await authFetch(`/api/jobs/${jobId}`);
       if (!res.ok) return;
       const job = await res.json();
+      const qs = await getMediaTokenSuffix();
+      const assets = job.assets || {};
+      const folderUrl = job.gdrive_folder_url || 'https://drive.google.com/drive/folders/1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E';
+
       document.getElementById('jobDetail').style.display = 'block';
       document.getElementById('detailTitle').textContent = job.seo ? job.seo.primary_title : jobId;
       document.getElementById('detailMeta').textContent = `${job.job_id} • ${job.status} • Slot: ${job.seo ? job.seo.best_posting_window_local : '—'}`;
+      document.getElementById('driveHeaderLink').href = folderUrl;
+
+      const box = document.getElementById('driveResultBox');
+      if (!preserveDriveBox) {
+        if (job.publish && job.publish.video_url && job.publish.status === 'exported_to_drive') {
+          box.style.display = 'block';
+          box.innerHTML = `✅ <strong>Exported to Google Drive:</strong> <a href="${escapeHtml(job.publish.video_url)}" target="_blank" rel="noopener" style="color:#34d399;">Open in Drive ↗</a>`;
+        } else if (job.status === 'approved') {
+          box.style.display = 'block';
+          box.innerHTML = `✅ Approved for export. <a href="${escapeHtml(folderUrl)}" target="_blank" rel="noopener" style="color:#34d399;">Open ZoomedSecrets Exports ↗</a>`;
+        } else {
+          box.style.display = 'none';
+          box.innerHTML = '';
+        }
+      }
+
       const vid = document.getElementById('detailVideo');
       const thumb = document.getElementById('detailThumb');
-      if (job.render && job.render.video_path && !window.__authRequired) {
+      const emptyMsg = document.getElementById('previewEmptyMsg');
+      const audio = document.getElementById('detailAudio');
+      const strip = document.getElementById('storyboardStrip');
+      const pill = document.getElementById('previewModePill');
+      const durTxt = document.getElementById('previewDurationTxt');
+      durTxt.textContent = (job.render && job.render.duration_seconds) ? `${job.render.duration_seconds}s` : '';
+
+      if (assets.has_video) {
         vid.style.display = 'block';
         thumb.style.display = 'none';
-        vid.src = `/api/media/${jobId}/short.mp4?t=${Date.now()}`;
-        document.getElementById('detailLinks').innerHTML = ['short.mp4','thumbnail.png','captions.srt','metadata.json','post_checklist.md'].map(f => `<a class="pill" href="/api/media/${jobId}/${f}" target="_blank">${f}</a>`).join('');
+        emptyMsg.style.display = 'none';
+        vid.src = `/api/media/${jobId}/short.mp4${qs}`;
+        pill.textContent = 'Full MP4 Video Preview';
+      } else if (assets.has_preview_gif) {
+        vid.style.display = 'none';
+        vid.removeAttribute('src');
+        thumb.style.display = 'block';
+        emptyMsg.style.display = 'none';
+        thumb.src = `/api/media/${jobId}/preview.gif${qs}`;
+        pill.textContent = 'Animated Storyboard Preview';
+      } else if (assets.has_thumbnail) {
+        vid.style.display = 'none';
+        vid.removeAttribute('src');
+        thumb.style.display = 'block';
+        emptyMsg.style.display = 'none';
+        thumb.src = `/api/media/${jobId}/thumbnail.png${qs}`;
+        pill.textContent = 'Cover Frame Preview';
       } else {
         vid.style.display = 'none';
+        vid.removeAttribute('src');
         thumb.style.display = 'none';
-        document.getElementById('detailLinks').innerHTML = '<span class="pill cyan">Script, SEO & QA synced — download or render MP4 on desktop</span>';
+        emptyMsg.style.display = 'block';
+        pill.textContent = 'Metadata Review';
       }
+
+      if (assets.audio_file) {
+        audio.style.display = 'block';
+        audio.src = `/api/media/${jobId}/${assets.audio_file}${qs}`;
+      } else {
+        audio.style.display = 'none';
+        audio.removeAttribute('src');
+      }
+
+      const frames = Array.isArray(assets.frames) ? assets.frames : [];
+      if (frames.length) {
+        strip.style.display = 'flex';
+        strip.innerHTML = (assets.has_preview_gif ? `<img class="storyboard-thumb active" src="/api/media/${jobId}/preview.gif${qs}" alt="Animated preview" title="Animated preview" onclick="previewFrame('/api/media/${jobId}/preview.gif${qs}', this)" />` : '') +
+          frames.map((fn, i) => `<img class="storyboard-thumb" src="/api/media/${jobId}/${fn}${qs}" alt="Scene ${i+1}" title="Scene ${i+1}" onclick="previewFrame('/api/media/${jobId}/${fn}${qs}', this)" />`).join('');
+      } else {
+        strip.style.display = 'none';
+        strip.innerHTML = '';
+      }
+
+      const links = [];
+      if (assets.has_video || assets.has_preview_gif || assets.has_thumbnail || (assets.files && assets.files.length)) {
+        links.push(`<a class="btn-link" href="/api/media/${jobId}/bundle.zip${qs}" target="_blank" rel="noopener">⬇ Download Bundle (.zip)</a>`);
+      }
+      if (assets.has_video) {
+        links.push(`<a class="btn-link" href="/api/media/${jobId}/short.mp4${qs}" target="_blank" rel="noopener">⬇ MP4</a>`);
+      }
+      links.push(`<a class="btn-link" href="${escapeHtml(folderUrl)}" target="_blank" rel="noopener">☁ Open Drive Folder ↗</a>`);
+      const extraFiles = (assets.files || []).filter(f => !['short.mp4','bundle.zip','preview.gif'].includes(f));
+      extraFiles.forEach(f => links.push(`<a class="pill" style="text-decoration:none;" href="/api/media/${jobId}/${f}${qs}" target="_blank" rel="noopener">${escapeHtml(f)}</a>`));
+      document.getElementById('detailLinks').innerHTML = links.join('');
+
       if (job.seo) document.getElementById('detailSeo').textContent = `${job.seo.description}\n\nTags: ${job.seo.tags.join(', ')}\nPinned: ${job.seo.pinned_comment}`;
       if (job.qa) document.getElementById('detailQa').textContent = `${job.qa.summary}\n` + job.qa.checks.map(c => `${c.passed ? '✓' : '✕'} ${c.name} (${c.score}/${c.max_score}) — ${c.note}`).join('\n');
       document.getElementById('detailEvents').textContent = (job.events || []).filter(e => e.status !== 'started').map(e => `[${e.agent_name}] ${e.duration_ms}ms — ${e.summary}`).join('\n');
+    }
+
+    async function exportJobToDrive() {
+      if (!currentJobId || !(await ensureSignedIn())) return;
+      const btn = document.getElementById('exportDriveBtn');
+      const box = document.getElementById('driveResultBox');
+      btn.disabled = true;
+      btn.textContent = 'Exporting…';
+      try {
+        const res = await authFetch(`/api/jobs/${currentJobId}/export-drive`, { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          box.style.display = 'block';
+          box.innerHTML = `⚠️ ${escapeHtml(data.detail || 'Could not export to Drive.')}`;
+          return;
+        }
+        const qs = await getMediaTokenSuffix();
+        const openUrl = data.primary_url || data.folder_url || 'https://drive.google.com/drive/folders/1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E';
+        const dlBtn = data.bundle_url ? ` • <a href="${escapeHtml(data.bundle_url + qs)}" target="_blank" rel="noopener" style="color:#22d3ee;">Download Bundle (.zip)</a>` : '';
+        box.style.display = 'block';
+        box.innerHTML = `${data.mode === 'uploaded' ? '☁' : '✅'} <strong>${escapeHtml(data.message || 'Ready for Google Drive!')}</strong><br><a href="${escapeHtml(openUrl)}" target="_blank" rel="noopener" style="color:#34d399;font-weight:700;">Open in Google Drive ↗</a>${dlBtn}`;
+        await selectJob(currentJobId, true);
+        loadJobs();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✓ Approve & Export to Drive';
+      }
     }
 
     async function setJobStatus(status) {
@@ -1331,6 +1515,12 @@ OFFICE_HTML = r"""<!doctype html>
       document.getElementById('cfgPitchTime').value = pitchTimeStr;
       document.getElementById('cfgPitchCount').value = c.pitches_per_morning || 4;
       document.getElementById('cfgAutoMeeting').value = String(c.auto_morning_meeting !== false);
+      const fid = c.gdrive_folder_id || '1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E';
+      const furl = c.gdrive_folder_url || `https://drive.google.com/drive/folders/${fid}`;
+      document.getElementById('cfgDriveFolderId').value = fid;
+      document.getElementById('cfgDriveOpenLink').href = furl;
+      document.getElementById('driveHeaderLink').href = furl;
+      document.getElementById('cfgDriveStatusPill').textContent = c.gdrive_configured ? '☁ Auto-Upload Ready' : '☁ Folder Linked';
       updateClock();
     }
 
@@ -1345,6 +1535,7 @@ OFFICE_HTML = r"""<!doctype html>
         morning_pitch_time: document.getElementById('cfgPitchTime').value,
         pitches_per_morning: parseInt(document.getElementById('cfgPitchCount').value || '4', 10),
         auto_morning_meeting: document.getElementById('cfgAutoMeeting').value === 'true',
+        gdrive_folder_id: document.getElementById('cfgDriveFolderId').value.trim(),
       };
       const res = await authFetch('/api/config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
       if (res.ok) {
@@ -1456,6 +1647,7 @@ OFFICE_HTML = r"""<!doctype html>
             morning_pitch_time: cfgPayload.morning_pitch_time,
             pitches_per_morning: Number(cfgPayload.pitches_per_morning || 4),
             auto_morning_meeting: Boolean(cfgPayload.auto_morning_meeting),
+            gdrive_folder_id: String(cfgPayload.gdrive_folder_id || '').slice(0, 128),
             updatedAt: new Date().toISOString(),
           });
         } catch (err) {
@@ -1476,6 +1668,7 @@ OFFICE_HTML = r"""<!doctype html>
           authBanner.style.display = 'flex';
           window.__connectSSE?.('');
           window.__renderMeetingFeed?.([]);
+          window.__renderManualTasks?.([]);
           window.__loadBatches?.();
           return;
         }

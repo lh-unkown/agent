@@ -297,6 +297,15 @@ def _answer_question(director: AgentGroupDirector, agent_id: str, question: str)
             "For cinematic human narration on ZoomedSecrets, install `edge-tts` (`pip install edge-tts`) "
             "and set `EDGE_TTS_VOICE=en-US-AndrewMultilingualNeural` in `.env` — it gives deep mystery-style delivery for free."
         )
+    if any(k in low for k in ("drive", "export", "review", "bundle", "download")):
+        from ..gdrive_export import get_drive_folder_url
+        url = get_drive_folder_url(director.config.publishing.gdrive_folder_id)
+        return (
+            "Your videos wait in the Queue tab for mobile review before exporting. "
+            "Open any Short to watch the animated preview + listen to narration audio, then tap "
+            "'Approve & Export to Drive' to package or save it to ZoomedSecrets Exports "
+            f"({url})."
+        )
     if any(k in low for k in ("upload", "youtube", "oauth", "publish")):
         return (
             "To enable direct YouTube uploads, place your Google Cloud OAuth Desktop JSON at `secrets/client_secret.json`, "

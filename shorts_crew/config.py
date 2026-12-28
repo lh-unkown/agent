@@ -59,6 +59,8 @@ class PublishingConfig:
     category_id: str = "28"
     made_for_kids: bool = False
     default_tags: list[str] = field(default_factory=lambda: ["shorts", "ai", "tech"])
+    gdrive_folder_id: str = "1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E"
+    gdrive_auto_export: bool = False
 
 
 @dataclass
@@ -101,6 +103,9 @@ class RuntimeEnv:
     youtube_token_path: str = "secrets/youtube_token.json"
     youtube_default_privacy: str = "private"
     youtube_category_id: str = "28"
+    gdrive_token_path: str = "secrets/gdrive_token.json"
+    gdrive_token_json: str = ""
+    gdrive_folder_id: str = ""
 
 
 def load_runtime_env() -> RuntimeEnv:
@@ -123,6 +128,9 @@ def load_runtime_env() -> RuntimeEnv:
         youtube_token_path=os.getenv("YOUTUBE_TOKEN_PATH", "secrets/youtube_token.json").strip(),
         youtube_default_privacy=os.getenv("YOUTUBE_DEFAULT_PRIVACY", "private").strip().lower(),
         youtube_category_id=os.getenv("YOUTUBE_CATEGORY_ID", "28").strip(),
+        gdrive_token_path=os.getenv("GDRIVE_TOKEN_PATH", "secrets/gdrive_token.json").strip(),
+        gdrive_token_json=os.getenv("GOOGLE_DRIVE_TOKEN_JSON", "").strip(),
+        gdrive_folder_id=os.getenv("GOOGLE_DRIVE_FOLDER_ID", "").strip(),
     )
 
 
@@ -177,6 +185,8 @@ def load_channel_config(config_path: Path | str | None = None) -> ChannelConfig:
             category_id=str(pub.get("category_id", "28")),
             made_for_kids=bool(pub.get("made_for_kids", False)),
             default_tags=list(pub.get("default_tags", ["shorts", "ai", "tech"])),
+            gdrive_folder_id=str(pub.get("gdrive_folder_id", "1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E")).strip(),
+            gdrive_auto_export=bool(pub.get("gdrive_auto_export", False)),
         ),
         seed_topics=list(raw.get("seed_topics", [])),
     )
@@ -227,6 +237,8 @@ def save_channel_config(cfg: ChannelConfig, config_path: Path | str | None = Non
             "category_id": cfg.publishing.category_id,
             "made_for_kids": cfg.publishing.made_for_kids,
             "default_tags": cfg.publishing.default_tags,
+            "gdrive_folder_id": cfg.publishing.gdrive_folder_id,
+            "gdrive_auto_export": cfg.publishing.gdrive_auto_export,
         },
         "seed_topics": cfg.seed_topics,
     }

@@ -22,6 +22,11 @@ class PublisherAgent(BaseAgent):
         metadata_path = out_dir / "metadata.json"
         checklist_path = out_dir / "post_checklist.md"
 
+        from ..gdrive_export import build_job_bundle_zip, get_drive_folder_url
+
+        drive_folder_id = ctx.env.gdrive_folder_id or ctx.config.publishing.gdrive_folder_id
+        drive_folder_url = get_drive_folder_url(drive_folder_id)
+
         metadata = {
             "job_id": job.job_id,
             "channel_name": job.channel_name,
@@ -40,11 +45,17 @@ class PublisherAgent(BaseAgent):
             "video_path": job.render.video_path,
             "thumbnail_path": job.render.thumbnail_path,
             "captions_srt_path": job.render.captions_srt_path,
+            "gdrive_folder_id": drive_folder_id,
+            "gdrive_folder_url": drive_folder_url,
             "qa_score": job.qa.total_score if job.qa else None,
             "qa_passed": job.qa.passed if job.qa else None,
         }
         metadata_path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         checklist_path.write_text(_build_checklist_md(job, metadata), encoding="utf-8")
+        try:
+            build_job_bundle_zip(out_dir)
+        except Exception:
+            pass
 
         # QA gate enforcement
         if ctx.config.publishing.require_qa_pass and job.qa and not job.qa.passed:
@@ -58,7 +69,7 @@ class PublisherAgent(BaseAgent):
             )
             return job.publish.message, {"status": job.publish.status}
 
-        # Safe export/dry-run mode
+        # Safe review/export mode (waits for mobile approval before Drive/YouTube export)
         if ctx.dry_run:
             job.publish = PublishResult(
                 status="exported_ready_for_upload",
@@ -67,9 +78,13 @@ class PublisherAgent(BaseAgent):
                 checklist_path=str(checklist_path),
                 metadata_path=str(metadata_path),
                 scheduled_publish_at=metadata["recommended_publish_at"],
-                message="Dry-run export complete. Ready-to-upload MP4, thumbnail, SRT, and metadata saved.",
+                message="Ready for mobile review before exporting to Google Drive (ZoomedSecrets Exports).",
             )
-            return job.publish.message, {"status": job.publish.status, "output_dir": str(out_dir)}
+            return job.publish.message, {
+                "status": job.publish.status,
+                "output_dir": str(out_dir),
+                "gdrive_folder_url": drive_folder_url,
+            }
 
         # Attempt real YouTube Data API v3 upload
         return self._upload_to_youtube(job, ctx, metadata, metadata_path, checklist_path)
@@ -245,7 +260,9 @@ def _build_checklist_md(job: ShortJob, metadata: dict[str, Any]) -> str:
         f"- Video: `{metadata['video_path']}`\n"
         f"- Thumbnail: `{metadata['thumbnail_path']}`\n"
         f"- Captions (SRT): `{metadata['captions_srt_path']}`\n"
-        f"- Metadata JSON: `metadata.json`\n\n"
+        f"- Metadata JSON: `metadata.json`\n"
+        f"- Review Bundle: `bundle.zip`\n"
+        f"- Google Drive Folder: {metadata.get('gdrive_folder_url', '')}\n\n"
         f"## Description\n```\n{metadata['description']}\n```\n\n"
         f"## Tags\n`{', '.join(metadata['tags'])}`\n\n"
         f"## Pinned Comment\n> {metadata['pinned_comment']}\n\n"

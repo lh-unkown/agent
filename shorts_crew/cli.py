@@ -61,6 +61,10 @@ def main(argv: list[str] | None = None) -> int:
     p_approve = sub.add_parser("approve", help="Approve a Short for publishing.")
     p_approve.add_argument("job_id")
 
+    p_drive = sub.add_parser("export-drive", help="Package and export an approved Short to Google Drive.")
+    p_drive.add_argument("job_id")
+    p_drive.add_argument("--folder-id", default="", help="Override Google Drive target folder ID.")
+
     p_reject = sub.add_parser("reject", help="Reject a Short.")
     p_reject.add_argument("job_id")
 
@@ -184,6 +188,25 @@ def main(argv: list[str] | None = None) -> int:
         updated = director.store.update_job_status(args.job_id, "approved")
         print("Approved." if updated else f"Job not found: {args.job_id}")
         return 0 if updated else 1
+
+    if args.command == "export-drive":
+        from .gdrive_export import export_job_to_drive
+
+        data = director.store.get_job(args.job_id)
+        if not data:
+            print(f"Job not found: {args.job_id}", file=sys.stderr)
+            return 1
+        title = ((data.get("seo") or {}).get("primary_title") or (data.get("topic") or {}).get("title") or args.job_id)
+        folder_id = args.folder_id or director.env.gdrive_folder_id or director.config.publishing.gdrive_folder_id
+        res = export_job_to_drive(
+            out_dir=Path(data["output_dir"]),
+            job_id=args.job_id,
+            title=str(title),
+            folder_id=folder_id,
+            env=director.env,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
 
     if args.command == "reject":
         updated = director.store.update_job_status(args.job_id, "rejected")

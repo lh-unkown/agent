@@ -35,9 +35,10 @@ class VideoEditorAgent(BaseAgent):
             highlight_hex=ctx.config.video.caption_highlight,
         )
 
-        # Export cover thumbnail immediately so pre-production bundles always include it
+        # Export cover thumbnail and animated mobile review GIF immediately
         thumb_path = out_dir / "thumbnail.png"
         shutil.copyfile(job.visuals[0].image_path, thumb_path)
+        preview_gif_path = _build_animated_preview_gif(job, out_dir)
 
         ffmpeg = shutil.which("ffmpeg")
         if not ffmpeg:
@@ -56,12 +57,13 @@ class VideoEditorAgent(BaseAgent):
             )
             job.render = artifact
             return (
-                f"Prepared cloud pre-production bundle ({len(job.visuals)} vertical {w}x{h} frames, voiceover, SRT/ASS captions, thumbnail). Run FFmpeg locally to encode MP4.",
+                f"Prepared mobile review bundle ({len(job.visuals)} vertical {w}x{h} frames, animated preview.gif, voiceover, SRT/ASS captions, thumbnail). Run FFmpeg locally to encode MP4.",
                 {
                     "mode": "preproduction_only",
                     "duration_seconds": artifact.duration_seconds,
                     "resolution": f"{w}x{h}",
                     "has_audio": artifact.has_audio,
+                    "preview_gif": bool(preview_gif_path),
                     "burned_captions": False,
                 },
             )
@@ -354,3 +356,48 @@ def _probe_video(video_path: Path) -> dict[str, Any]:
     except Exception:
         pass
     return result
+
+
+def _build_animated_preview_gif(job: ShortJob, out_dir: Path, max_width: int = 360) -> Path | None:
+    """Create a lightweight animated vertical GIF from scene frames for instant mobile preview."""
+    if not job.visuals:
+        return None
+    try:
+        from PIL import Image, ImageDraw  # type: ignore
+
+        frames = []
+        durations_ms = []
+        total = len(job.visuals)
+        for idx, vis in enumerate(job.visuals, start=1):
+            img_path = Path(vis.image_path)
+            if not img_path.exists():
+                continue
+            with Image.open(img_path) as im:
+                rgb = im.convert("RGB")
+                ratio = max_width / max(rgb.width, 1)
+                new_h = max(1, int(round(rgb.height * ratio)))
+                resized = rgb.resize((max_width, new_h), Image.Resampling.LANCZOS)
+                draw = ImageDraw.Draw(resized)
+                # Subtle top pill indicating scene index in the mobile review preview
+                badge = f"SCENE {idx}/{total}"
+                draw.rounded_rectangle([10, 10, 118, 32], radius=8, fill=(5, 7, 15))
+                draw.text((19, 15), badge, fill=(34, 211, 238))
+                frames.append(resized.convert("P", palette=Image.Palette.ADAPTIVE, colors=128))
+                dur_ms = int(max(900, min(4000, round(float(vis.duration_seconds) * 550))))
+                durations_ms.append(dur_ms)
+
+        if not frames:
+            return None
+        gif_path = out_dir / "preview.gif"
+        frames[0].save(
+            gif_path,
+            save_all=True,
+            append_images=frames[1:],
+            duration=durations_ms,
+            loop=0,
+            optimize=True,
+        )
+        return gif_path
+    except Exception:
+        return None
+

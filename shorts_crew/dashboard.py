@@ -35,6 +35,14 @@ def _request_is_owner(request: Request) -> bool:
     return _token_is_owner(auth_header.split(" ", 1)[1].strip())
 from .agents.chat_dispatcher import handle_boss_message
 from .config import load_channel_config, save_channel_config
+from .gdrive_export import (
+    build_job_bundle_zip,
+    collect_job_review_assets,
+    export_job_to_drive,
+    get_drive_folder_url,
+    is_drive_upload_configured,
+    resolve_job_media_path,
+)
 from .office import GLOBAL_OFFICE_HUB
 from .office_ui import OFFICE_HTML
 from .orchestrator import AgentGroupDirector
@@ -117,6 +125,7 @@ class ConfigUpdateRequest(BaseModel):
     morning_pitch_time: str | None = None
     pitches_per_morning: int | None = None
     auto_morning_meeting: bool | None = None
+    gdrive_folder_id: str | None = None
 
 
 def _sync_batch_to_firestore(batch: dict[str, Any], owner_id: str) -> None:
@@ -186,6 +195,7 @@ def _sync_config_to_firestore(cfg_dict: dict[str, Any], owner_id: str) -> None:
             "morning_pitch_time": cfg_dict["morning_pitch_time"],
             "pitches_per_morning": int(cfg_dict["pitches_per_morning"]),
             "auto_morning_meeting": bool(cfg_dict["auto_morning_meeting"]),
+            "gdrive_folder_id": str(cfg_dict.get("gdrive_folder_id", ""))[:128],
             "updatedAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         }
         db.collection("channel_configs").document(owner_id).set(doc)
@@ -673,6 +683,8 @@ def create_app() -> FastAPI:
     @app.get("/api/config")
     def get_config() -> dict[str, Any]:
         cfg = load_channel_config()
+        director = get_director()
+        folder_id = director.env.gdrive_folder_id or cfg.publishing.gdrive_folder_id
         return {
             "channel_name": cfg.channel_name,
             "channel_handle": cfg.channel_handle,
@@ -687,6 +699,9 @@ def create_app() -> FastAPI:
             "pitches_per_morning": cfg.schedule.pitches_per_morning,
             "auto_morning_meeting": cfg.schedule.auto_morning_meeting,
             "default_privacy": cfg.publishing.default_privacy,
+            "gdrive_folder_id": folder_id,
+            "gdrive_folder_url": get_drive_folder_url(folder_id),
+            "gdrive_configured": is_drive_upload_configured(director.env),
         }
 
     @app.post("/api/config")
@@ -694,29 +709,39 @@ def create_app() -> FastAPI:
         req: ConfigUpdateRequest,
         user: dict[str, Any] = Depends(verify_owner_request),
     ) -> dict[str, Any]:
+        import re as _re
+
         cfg = load_channel_config()
         if req.channel_name is not None:
-            cfg.channel_name = req.channel_name.strip() or cfg.channel_name
+            cfg.channel_name = req.channel_name.strip()[:120] or cfg.channel_name
         if req.channel_handle is not None:
-            cfg.channel_handle = req.channel_handle.strip() or cfg.channel_handle
+            cfg.channel_handle = req.channel_handle.strip()[:80] or cfg.channel_handle
         if req.niche is not None:
-            cfg.niche = req.niche.strip() or cfg.niche
+            cfg.niche = req.niche.strip()[:300] or cfg.niche
         if req.target_audience is not None:
-            cfg.target_audience = req.target_audience.strip() or cfg.target_audience
+            cfg.target_audience = req.target_audience.strip()[:300] or cfg.target_audience
         if req.tone is not None:
-            cfg.tone = req.tone.strip() or cfg.tone
+            cfg.tone = req.tone.strip()[:200] or cfg.tone
         if req.cta_style is not None:
-            cfg.cta_style = req.cta_style.strip() or cfg.cta_style
+            cfg.cta_style = req.cta_style.strip()[:300] or cfg.cta_style
         if req.timezone is not None:
-            cfg.schedule.timezone = req.timezone.strip() or cfg.schedule.timezone
+            cfg.schedule.timezone = req.timezone.strip()[:80] or cfg.schedule.timezone
         if req.shorts_per_day is not None:
             cfg.schedule.shorts_per_day = max(1, min(6, int(req.shorts_per_day)))
-        if req.morning_pitch_time is not None and ":" in req.morning_pitch_time:
-            cfg.schedule.morning_pitch_time = req.morning_pitch_time.strip()[:5]
+        if req.morning_pitch_time is not None:
+            t_val = req.morning_pitch_time.strip()
+            if not _re.match(r"^([01][0-9]|2[0-3]):[0-5][0-9]$", t_val):
+                raise HTTPException(status_code=400, detail="morning_pitch_time must be 24h HH:MM (00:00–23:59).")
+            cfg.schedule.morning_pitch_time = t_val
         if req.pitches_per_morning is not None:
             cfg.schedule.pitches_per_morning = max(2, min(8, int(req.pitches_per_morning)))
         if req.auto_morning_meeting is not None:
             cfg.schedule.auto_morning_meeting = bool(req.auto_morning_meeting)
+        if req.gdrive_folder_id is not None:
+            fid = req.gdrive_folder_id.strip()
+            if fid and not _re.match(r"^[a-zA-Z0-9_-]{1,128}$", fid):
+                raise HTTPException(status_code=400, detail="Invalid Google Drive folder ID format.")
+            cfg.publishing.gdrive_folder_id = fid
         save_channel_config(cfg)
         updated = get_config()
         _sync_config_to_firestore(updated, str(user.get("uid", "local")))
@@ -762,6 +787,12 @@ def create_app() -> FastAPI:
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: str, user: dict[str, Any] = Depends(verify_owner_request)) -> dict[str, Any]:
         director = get_director()
+        folder_id = director.env.gdrive_folder_id or director.config.publishing.gdrive_folder_id
+        drive_meta = {
+            "gdrive_folder_id": folder_id,
+            "gdrive_folder_url": get_drive_folder_url(folder_id),
+            "gdrive_configured": is_drive_upload_configured(director.env),
+        }
         data = director.store.get_job(job_id)
         if not data:
             db = get_firestore_admin_client()
@@ -775,10 +806,17 @@ def create_app() -> FastAPI:
                         "status": d["status"],
                         "created_at": d["created_at"],
                         "updated_at": d["updated_at"],
+                        "assets": collect_job_review_assets(Path(director.config.output_dir) / job_id),
+                        **drive_meta,
                         **parsed,
                     }
             raise HTTPException(status_code=404, detail="Job not found")
-        return data
+        out_dir = Path(data.get("output_dir") or (Path(director.config.output_dir) / job_id))
+        return {
+            **data,
+            "assets": collect_job_review_assets(out_dir),
+            **drive_meta,
+        }
 
     @app.post("/api/jobs/{job_id}/status/{new_status}")
     def set_job_status(
@@ -802,23 +840,114 @@ def create_app() -> FastAPI:
                 return {"ok": True, "status": new_status}
         raise HTTPException(status_code=404, detail="Job not found")
 
+    @app.post("/api/jobs/{job_id}/export-drive")
+    def export_job_drive(
+        job_id: str,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
+        """Approve a reviewed Short and export its package/video into Google Drive (ZoomedSecrets Exports)."""
+        director = get_director()
+        owner_id = str(user.get("uid", "local"))
+        job_data = director.store.get_job(job_id)
+        if not job_data:
+            db = get_firestore_admin_client()
+            if db is not None:
+                snap = db.collection("shorts_jobs").document(job_id).get()
+                if snap.exists and snap.to_dict().get("ownerId") == owner_id:
+                    d = snap.to_dict()
+                    parsed = json.loads(d.get("summary_json", "{}"))
+                    job_data = {
+                        "job_id": d["job_id"],
+                        "status": d["status"],
+                        "output_dir": str(Path(director.config.output_dir) / job_id),
+                        "created_at": d["created_at"],
+                        "updated_at": d["updated_at"],
+                        **parsed,
+                    }
+        if not job_data:
+            raise HTTPException(status_code=404, detail="Job not found")
+
+        # Mark approved once Boss explicitly taps Approve & Export to Drive
+        updated = director.store.update_job_status(job_id, "approved")
+        out_dir = Path(job_data.get("output_dir") or (Path(director.config.output_dir) / job_id))
+        title = ((job_data.get("seo") or {}).get("primary_title") or (job_data.get("topic") or {}).get("title") or job_id)
+        folder_id = director.env.gdrive_folder_id or director.config.publishing.gdrive_folder_id
+
+        result = export_job_to_drive(
+            out_dir=out_dir,
+            job_id=job_id,
+            title=str(title),
+            folder_id=folder_id,
+            env=director.env,
+        )
+
+        # Persist Drive status back to Firestore & local job metadata when possible
+        now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        if updated:
+            pub = dict(updated.get("publish") or {})
+            pub["status"] = result.get("status", pub.get("status", "approved_ready_for_drive"))
+            if result.get("primary_url"):
+                pub["video_url"] = result["primary_url"]
+            elif result.get("folder_url"):
+                pub["video_url"] = result["folder_url"]
+            pub["message"] = result.get("message", "")
+            updated["publish"] = pub
+            updated["updated_at"] = now_iso
+            _sync_job_to_firestore(updated, owner_id)
+        else:
+            db = get_firestore_admin_client()
+            if db is not None:
+                ref = db.collection("shorts_jobs").document(job_id)
+                ref.update(
+                    {
+                        "status": "approved",
+                        "publish_status": result.get("status", "approved_ready_for_drive"),
+                        "updated_at": now_iso,
+                    }
+                )
+
+        # Notify HQ live chat
+        entry = GLOBAL_OFFICE_HUB.post_chat_entry(
+            agent_id="PublisherAgent",
+            sender_role="agent",
+            message=f"{title}: {result.get('message', 'Ready for Google Drive export.')}",
+            verdict="exported" if result.get("mode") == "uploaded" else "approved",
+        )
+        director.store.save_chat_message(entry)
+        _sync_message_to_firestore(entry, owner_id)
+
+        return {
+            **result,
+            "job_id": job_id,
+            "job_status": "approved",
+            "bundle_url": f"/api/media/{job_id}/bundle.zip" if (out_dir / "bundle.zip").exists() else "",
+        }
+
     @app.get("/api/media/{job_id}/{filename}")
     def get_media(
         job_id: str,
         filename: str,
-        user: dict[str, Any] = Depends(verify_owner_request),
+        request: Request,
+        token: str = "",
     ) -> FileResponse:
-        allowed = {"short.mp4", "thumbnail.png", "captions.srt", "metadata.json", "post_checklist.md"}
-        if filename not in allowed:
-            raise HTTPException(status_code=400, detail="File not allowed")
+        # Support Authorization header OR ?token= query param so <img>, <video>, <audio>, and download links work securely on Cloud Run
+        if is_cloud_auth_enforced():
+            if not _request_is_owner(request) and not _token_is_owner(token):
+                raise HTTPException(status_code=401, detail="Sign in with Google to preview or download media.")
+
         director = get_director()
         data = director.store.get_job(job_id)
-        if not data:
-            raise HTTPException(status_code=404, detail="Job not found")
-        path = Path(data["output_dir"]) / filename
-        if not path.exists():
+        out_dir = Path(data["output_dir"]) if data and data.get("output_dir") else (Path(director.config.output_dir) / job_id)
+        if filename == "bundle.zip" and out_dir.exists() and not (out_dir / "bundle.zip").exists():
+            try:
+                build_job_bundle_zip(out_dir)
+            except Exception:
+                pass
+        path = resolve_job_media_path(out_dir, filename)
+        if path is None or not path.exists():
             raise HTTPException(status_code=404, detail="Asset not found")
-        return FileResponse(str(path))
+        media_headers = {"Content-Disposition": f'attachment; filename="{job_id}_{filename}"'} if filename == "bundle.zip" else {}
+        return FileResponse(str(path), headers=media_headers)
 
     @app.get("/manifest.webmanifest")
     def manifest() -> dict[str, Any]:
