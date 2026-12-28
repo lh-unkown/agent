@@ -422,6 +422,7 @@ class OfficeStateHub:
         msg_id: str | None = None,
     ) -> dict[str, Any]:
         import uuid
+        from datetime import datetime, timezone
 
         entry = {
             "msg_id": msg_id or f"msg_{uuid.uuid4().hex[:10]}",
@@ -432,7 +433,7 @@ class OfficeStateHub:
             "verdict": verdict,
             "score": score,
             "task_id": task_id,
-            "timestamp": utc_now_iso(),
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         }
         with self._lock:
             self._meeting_feed.append(entry)

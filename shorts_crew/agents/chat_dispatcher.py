@@ -88,12 +88,39 @@ def resolve_target_agent(message: str, explicit_target: str = "auto") -> str:
     return "TrendScoutAgent"
 
 
+def _is_casual_chat(message: str) -> bool:
+    low = re.sub(r"[^a-z0-9\s']", " ", message.lower()).strip()
+    if not low or len(low.split()) > 10:
+        return False
+    casual_phrases = (
+        "hi", "hello", "hey", "yo", "sup", "good morning", "good afternoon",
+        "good evening", "gm", "whats up", "what's up", "what up", "wassup",
+        "whats going on", "what's going on", "how are you", "how r u",
+        "how is it going", "how's it going", "hows it going", "boys", "team",
+        "crew", "guys", "any news", "thanks", "thank you", "thx", "cool",
+        "nice", "awesome", "great", "good job", "well done", "ok", "okay",
+        "bye", "see you", "gn", "good night",
+    )
+    if low in casual_phrases:
+        return True
+    words = set(low.split())
+    if words & {"hi", "hello", "hey", "yo", "gm", "morning", "thanks", "thx", "sup", "wassup"}:
+        if not (words & {"task", "create", "make", "find", "run", "build", "fix", "audit", "set", "export", "upload"}):
+            return True
+    if any(p in low for p in ("whats going on", "what's going on", "whats up", "what's up", "how are you", "how's everyone", "what are you doing", "what you doing")):
+        return True
+    return False
+
+
 def detect_intent(message: str, explicit_mode: str = "auto") -> str:
-    if explicit_mode in ("task", "question"):
-        return explicit_mode
     low = message.lower().strip()
     if low.startswith(("task:", "assign:", "/task ", "todo:", "do:")):
         return "task"
+    # Never turn a casual greeting like "Hello" or "Whats going on boys" into a task
+    if _is_casual_chat(message):
+        return "question"
+    if explicit_mode in ("task", "question"):
+        return explicit_mode
     if "?" in low or low.startswith(("why ", "how ", "what ", "which ", "can you explain", "help")):
         return "question"
     action_verbs = (
@@ -275,10 +302,28 @@ def _answer_question(director: AgentGroupDirector, agent_id: str, question: str)
             return str(data["reply"]).strip()
 
     low = question.lower()
+    clean_low = re.sub(r"[^a-z0-9\s']", " ", low).strip()
+    if any(k in clean_low for k in ("thanks", "thank you", "thx", "awesome", "great", "good job", "well done", "nice")):
+        return "Anytime, Boss! Just shout if you want us to pull fresh coordinates, tune a script, or get a Short ready for Drive review."
+    if any(k in clean_low for k in ("bye", "see you", "good night", "gn")):
+        return f"Night, Boss! We'll keep HQ warm and be ready for the {director.config.schedule.morning_pitch_time} morning pitch. Rest well!"
+    if any(k in clean_low for k in ("whats going on", "what's going on", "whats up", "what's up", "what are you doing", "what you doing", "any news", "how is it going", "how's it going", "hows it going")):
+        return (
+            f"Hey Boss! All 8 of us are in the office right now — grabbing tea and scouting fresh Google Earth mysteries. "
+            f"So far we have {stats['total_jobs']} Short(s) built, {stats['pending_pitch_batches']} pitch batch(es) waiting in your inbox, "
+            f"and our next roundtable is set for {director.config.schedule.morning_pitch_time} ({director.config.schedule.timezone}). "
+            "Want us to brainstorm new cases or build a Short?"
+        )
+    if _is_casual_chat(question):
+        return (
+            "Hey Boss! Good to see you in HQ 👋 "
+            "The crew is online and ready — ask me anything about your Shorts, retention, or Google Drive reviews, "
+            "or just tell us to find fresh Earth mysteries!"
+        )
     if any(k in low for k in ("retention", "watch time", "drop", "hook")):
         return (
-            "To fix early drop-off: start frame 1 directly on the zoomed satellite anomaly with a bold <=12-word hook "
-            "(no intro greeting), add the GPS coordinates badge immediately, and keep each scene beat under 6 seconds."
+            "To fix early drop-off: start frame 1 directly on the zoomed satellite anomaly with a bold ≤12-word hook "
+            "(no intro greeting), show the GPS coordinates badge immediately, and keep each scene beat under 6 seconds."
         )
     if any(k in low for k in ("view", "grow", "viral", "algorithm", "comment", "ctr")):
         return (
@@ -289,7 +334,7 @@ def _answer_question(director: AgentGroupDirector, agent_id: str, question: str)
     if any(k in low for k in ("ffmpeg", "mp4", "render", "video")):
         return (
             "On the free cloud sandbox, FFmpeg isn't bundled so the cloud generates scripts, GPS satellite frames, "
-            "captions (SRT/ASS), SEO, and QA checks. To encode final 1080x1920 MP4s with burned captions, "
+            "animated preview.gif, voiceover, captions (SRT/ASS), SEO, and QA checks. To encode final 1080×1920 MP4s with burned captions, "
             "run `python -m shorts_crew.cli select <batch_id> <case_id>` on your Windows PC where FFmpeg 9.1 is installed."
         )
     if any(k in low for k in ("voice", "tts", "audio", "sound")):
@@ -318,13 +363,12 @@ def _answer_question(director: AgentGroupDirector, agent_id: str, question: str)
         )
     if any(k in low for k in ("status", "error", "problem", "fail")):
         return (
-            f"Current HQ snapshot: {stats['total_jobs']} job(s) built, {stats['pending_pitch_batches']} pitch batch(es) waiting at Boss Cabin, "
-            f"LLM provider='{director.llm.active_provider}', next meeting={director.config.schedule.morning_pitch_time} {director.config.schedule.timezone}. "
-            "Paste the exact error message here and I'll pinpoint the fix!"
+            f"Here's the quick HQ snapshot, Boss: {stats['total_jobs']} job(s) built, {stats['pending_pitch_batches']} pitch batch(es) waiting at Boss Cabin, "
+            f"next meeting at {director.config.schedule.morning_pitch_time} ({director.config.schedule.timezone}). "
+            "If something looks broken, paste the exact error here and we'll help you sort it out!"
         )
     role_short = agent_id.replace("Agent", "")
     return (
-        f"[{role_short}] Received your message: \"{question}\". "
-        "Tip: try tagging @Scout (ideas), @Script (hooks), @SEO (growth), @Editor (FFmpeg/captions), "
-        "or start with 'task:' to assign me a manual task right away!"
+        f"Gotcha, Boss — I'm {role_short}. I heard \"{question}\"!\n"
+        "Ask me about ideas, hooks, retention, voiceover, or Drive exports, or switch to 📋 Task if you want me to jump on something right now."
     )

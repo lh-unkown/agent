@@ -343,7 +343,11 @@ def create_app() -> FastAPI:
                     if msg_docs:
                         feed = sorted(
                             [d.to_dict() for d in msg_docs],
-                            key=lambda x: x.get("timestamp", ""),
+                            key=lambda x: (
+                                str(x.get("timestamp", "")),
+                                0 if (x.get("sender_role") == "boss" or x.get("agent_id") == "Boss") else 1,
+                                str(x.get("msg_id", "")),
+                            ),
                         )
                     else:
                         docs = list(

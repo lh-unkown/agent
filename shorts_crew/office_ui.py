@@ -290,44 +290,49 @@ OFFICE_HTML = r"""<!doctype html>
     }
 
     /* Live Feed Sidebar */
-    .feed-panel { display: flex; flex-direction: column; height: 100%; min-height: 520px; }
-    .feed-list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 7px; margin-top: 10px; max-height: 445px; }
-    .msg { background: #080f20; border-left: 3px solid var(--cyan); border-radius: 8px; padding: 7px 9px; font-size: 11.5px; line-height: 1.38; }
-    .msg.boss-msg {
-      background: linear-gradient(135deg, rgba(250,204,21,0.12), rgba(34,211,238,0.08));
-      border-left: none; border-right: 3px solid var(--gold); margin-left: 18px;
+    .feed-panel { display: flex; flex-direction: column; height: 100%; min-height: 520px; min-width: 0; max-width: 100%; overflow: hidden; }
+    .feed-list { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 445px; padding-right: 2px; }
+    .msg {
+      background: #080f20; border-left: 3px solid var(--cyan); border-radius: 12px 12px 12px 4px;
+      padding: 8px 10px; font-size: 12.5px; line-height: 1.42; max-width: 92%; min-width: 0;
+      box-sizing: border-box; overflow-wrap: anywhere; word-break: break-word;
     }
-    .msg .head-row { display: flex; justify-content: space-between; font-size: 10.5px; margin-bottom: 2px; gap: 6px; }
+    .msg.boss-msg {
+      background: linear-gradient(135deg, rgba(250,204,21,0.16), rgba(34,211,238,0.1));
+      border-left: none; border-right: 3px solid var(--gold); border-radius: 12px 12px 4px 12px;
+      align-self: flex-end; max-width: 88%; margin-left: 0;
+    }
+    .msg .head-row { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; margin-bottom: 3px; gap: 6px; flex-wrap: wrap; }
     .chat-composer {
-      margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
-      display: flex; flex-direction: column; gap: 7px;
+      margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 7px; min-width: 0; max-width: 100%; flex-shrink: 0;
     }
     .chip-strip {
       display: flex; gap: 5px; overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch;
-      scrollbar-width: none; padding-bottom: 2px;
+      scrollbar-width: none; padding-bottom: 2px; max-width: 100%; min-width: 0;
     }
     .chip-strip::-webkit-scrollbar { display: none; }
     .chip-btn {
-      flex: 0 0 auto; padding: 4px 9px; font-size: 10.5px; font-weight: 700;
+      flex: 0 0 auto; padding: 5px 10px; font-size: 11px; font-weight: 700;
       border-radius: 999px; background: #0f1a33; color: #cbd5e1; border: 1px solid #263a61;
-      cursor: pointer; min-height: 28px;
+      cursor: pointer; min-height: 30px;
     }
     .chip-btn.active { background: rgba(34,211,238,0.2); border-color: var(--cyan); color: #fff; }
     .chip-btn.task-active { background: rgba(250,204,21,0.2); border-color: var(--gold); color: #fef08a; }
-    .chat-input-row { display: flex; gap: 6px; align-items: center; }
-    .chat-input-row input { flex: 1; margin: 0; font-size: 13px; padding: 9px 11px; }
-    .chat-input-row button { flex: 0 0 auto; padding: 9px 14px; }
+    .chat-input-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+    .chat-input-row input { flex: 1; min-width: 0; margin: 0; font-size: 14px; padding: 10px 12px; border-radius: 999px; }
+    .chat-input-row button { flex: 0 0 auto; padding: 10px 16px; border-radius: 999px; }
     .task-tray {
-      display: none; flex-direction: column; gap: 5px; margin-top: 8px;
+      display: none; flex-direction: column; gap: 5px; margin-top: 6px; flex-shrink: 0;
       padding: 7px 8px; border-radius: 9px; background: rgba(15,23,42,0.85);
-      border: 1px solid rgba(250,204,21,0.3); max-height: 118px; overflow-y: auto;
+      border: 1px solid rgba(250,204,21,0.3); max-height: 98px; overflow-y: auto; max-width: 100%; min-width: 0;
     }
     .task-row {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      font-size: 11px; padding: 4px 6px; border-radius: 6px; background: #080f20;
+      font-size: 11px; padding: 4px 6px; border-radius: 6px; background: #080f20; min-width: 0;
     }
     .task-done-btn {
-      padding: 2px 7px; font-size: 10px; min-height: 24px; border-radius: 6px;
+      flex: 0 0 auto; padding: 2px 7px; font-size: 10px; min-height: 24px; border-radius: 6px;
       background: rgba(52,211,153,0.18); border: 1px solid rgba(52,211,153,0.5); color: #6ee7b7;
     }
 
@@ -692,20 +697,20 @@ OFFICE_HTML = r"""<!doctype html>
 
       <!-- Live Meeting & Activity Feed -->
       <div class="card feed-panel" id="feedCard">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <strong style="font-size:13.5px;">Live Meeting & Activity Feed</strong>
-            <div class="sub">Real-time roundtable pitches, critiques & handoffs</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-shrink:0;">
+          <div style="min-width:0;">
+            <strong style="font-size:13.5px;">Team Chat</strong>
+            <div class="sub">Chat with your 8 agents, ask questions, or assign tasks</div>
           </div>
-          <span id="feedCount" class="pill">0 msgs</span>
+          <span id="feedCount" class="pill" style="flex-shrink:0;">0 msgs</span>
         </div>
         <div id="meetingFeed" class="feed-list">
-          <div class="muted">Ask any problem or assign a manual task below — or start the <strong>07:30 AM Roundtable</strong>!</div>
+          <div class="muted">Say hi to the crew, ask a question, or assign a task below!</div>
         </div>
         <div id="taskTray" class="task-tray"></div>
         <div class="chat-composer">
           <div class="chip-strip" id="chatTargetStrip">
-            <button class="chip-btn active" data-target="auto" onclick="setChatTarget('auto')">Auto</button>
+            <button class="chip-btn active" data-target="auto" onclick="setChatTarget('auto')">Team</button>
             <button class="chip-btn" data-target="TrendScoutAgent" onclick="setChatTarget('TrendScoutAgent')">@Scout</button>
             <button class="chip-btn" data-target="ScriptwriterAgent" onclick="setChatTarget('ScriptwriterAgent')">@Script</button>
             <button class="chip-btn" data-target="GrowthSEOAgent" onclick="setChatTarget('GrowthSEOAgent')">@SEO</button>
@@ -716,7 +721,7 @@ OFFICE_HTML = r"""<!doctype html>
             <button class="chip-btn" data-target="PublisherAgent" onclick="setChatTarget('PublisherAgent')">@Publish</button>
           </div>
           <div class="chip-strip">
-            <button class="chip-btn active" id="modeAskBtn" onclick="setChatMode('question')">💬 Ask</button>
+            <button class="chip-btn active" id="modeAskBtn" onclick="setChatMode('question')">💬 Chat</button>
             <button class="chip-btn" id="modeTaskBtn" onclick="setChatMode('task')">📋 Task</button>
             <button class="chip-btn" onclick="quickFill('Why is my retention dropping in the first 3 seconds?','question')">Retention?</button>
             <button class="chip-btn" onclick="quickFill('task: find 3 new Google Earth mystery cases','task')">Find cases</button>
@@ -724,7 +729,7 @@ OFFICE_HTML = r"""<!doctype html>
             <button class="chip-btn" onclick="quickFill('task: create short about Great Blue Hole','task')">Make Short</button>
           </div>
           <form class="chat-input-row" onsubmit="event.preventDefault(); sendBossChat();">
-            <input id="chatInput" placeholder="Ask a problem or type 'task: …'" autocomplete="off" />
+            <input id="chatInput" placeholder="Message your agents…" autocomplete="off" />
             <button type="submit" id="chatSendBtn">Send</button>
           </form>
         </div>
@@ -1016,7 +1021,7 @@ OFFICE_HTML = r"""<!doctype html>
       document.getElementById('modeAskBtn').classList.toggle('active', mode === 'question');
       document.getElementById('modeTaskBtn').classList.toggle('task-active', mode === 'task');
       document.getElementById('chatInput').placeholder =
-        mode === 'task' ? 'Describe the task (e.g. create short about Point Nemo)' : 'Ask a problem or question to your agents…';
+        mode === 'task' ? 'Describe the task (e.g. create short about Point Nemo)' : 'Message your agents…';
     }
 
     function quickFill(text, mode) {
@@ -1029,13 +1034,23 @@ OFFICE_HTML = r"""<!doctype html>
     function renderMeetingFeed(msgs) {
       const feed = document.getElementById('meetingFeed');
       const countEl = document.getElementById('feedCount');
-      const list = Array.isArray(msgs) ? msgs : [];
+      const raw = Array.isArray(msgs) ? msgs.slice() : [];
+      // Always display oldest -> newest (Boss message above Agent reply for same-second messages)
+      const list = raw.sort((a, b) => {
+        const ta = String(a.timestamp || '');
+        const tb = String(b.timestamp || '');
+        if (ta !== tb) return ta.localeCompare(tb);
+        const ra = (a.sender_role === 'boss' || a.agent_id === 'Boss') ? 0 : 1;
+        const rb = (b.sender_role === 'boss' || b.agent_id === 'Boss') ? 0 : 1;
+        if (ra !== rb) return ra - rb;
+        return String(a.msg_id || '').localeCompare(String(b.msg_id || ''));
+      });
       countEl.textContent = `${list.length} msgs`;
       if (!list.length) {
         if (window.__authRequired && !window.__fbUser) {
           feed.innerHTML = '<div class="muted">Sign in with Google above to chat with your agents and assign manual tasks.</div>';
         } else {
-          feed.innerHTML = '<div class="muted">Ask any problem or assign a manual task below — or start the <strong>07:30 AM Roundtable</strong>!</div>';
+          feed.innerHTML = '<div class="muted">Say hi to the crew, ask a question, or assign a task below!</div>';
         }
         return;
       }
@@ -1049,19 +1064,19 @@ OFFICE_HTML = r"""<!doctype html>
         const topicTag = m.pitch_title ? `<div style="font-size:10px;color:#94a3b8;margin-bottom:2px;">Case: ${escapeHtml(m.pitch_title)}</div>` : '';
         return `
           <div class="msg ${isBoss ? 'boss-msg' : ''}" style="${isBoss ? '' : `border-left-color:${col}`};display:flex;gap:8px;align-items:flex-start;">
-            ${isBoss ? '' : `<div style="min-width:25px;height:25px;border-radius:50%;background:${col};color:#05070f;font-size:9px;font-weight:900;display:flex;align-items:center;justify-content:center;margin-top:2px;">${mono}</div>`}
-            <div style="flex:1;min-width:0;">
-              <div class="head-row" style="align-items:center;flex-wrap:wrap;">
-                <span style="display:flex;align-items:center;gap:5px;"><strong style="color:${col}">${name}${scoreTxt}</strong>${verdict}</span>
-                <span class="muted" style="font-size:10px;">${(m.timestamp||'').slice(11,19)}</span>
+            ${isBoss ? '' : `<div style="min-width:25px;width:25px;height:25px;flex-shrink:0;border-radius:50%;background:${col};color:#05070f;font-size:9px;font-weight:900;display:flex;align-items:center;justify-content:center;margin-top:2px;">${mono}</div>`}
+            <div style="flex:1;min-width:0;max-width:100%;">
+              <div class="head-row">
+                <span style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;"><strong style="color:${col}">${escapeHtml(name)}${scoreTxt}</strong>${verdict}</span>
+                <span class="muted" style="font-size:10px;flex-shrink:0;">${(m.timestamp||'').slice(11,16)}</span>
               </div>
               ${topicTag}
-              <div style="word-break:break-word;white-space:pre-line;">${escapeHtml(m.message)}</div>
+              <div style="overflow-wrap:anywhere;word-break:break-word;white-space:pre-line;">${escapeHtml(m.message)}</div>
             </div>
           </div>
         `;
       }).join('');
-      feed.scrollTop = feed.scrollHeight;
+      requestAnimationFrame(() => { feed.scrollTop = feed.scrollHeight; });
     }
     window.__renderMeetingFeed = renderMeetingFeed;
 
@@ -1131,6 +1146,7 @@ OFFICE_HTML = r"""<!doctype html>
           return;
         }
         inp.value = '';
+        if (chatMode === 'task') setChatMode('question');
         await loadMeetingFeed();
         if (window.innerWidth <= 768) setMobileView('chat');
       } finally {

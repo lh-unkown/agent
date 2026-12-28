@@ -131,6 +131,17 @@ class TestBossChatAndManualTasks(unittest.TestCase):
             self.assertEqual(custom.verdict, "task_assigned")
             self.assertIsNotNone(custom.task)
 
+            # Casual greetings / banter never get accidentally turned into tasks even if Task toggle was left on
+            hi = handle_boss_message(director, "Hello", explicit_mode="question")
+            self.assertEqual(hi.intent, "question")
+            self.assertIsNone(hi.task)
+            self.assertIn("hey boss", hi.reply_text.lower())
+
+            boys = handle_boss_message(director, "Whats going on boys", explicit_mode="task")
+            self.assertEqual(boys.intent, "question")
+            self.assertIsNone(boys.task)
+            self.assertIn("boss", boys.reply_text.lower())
+
     def test_dashboard_chat_and_task_endpoints(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
