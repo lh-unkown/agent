@@ -702,7 +702,10 @@ OFFICE_HTML = r"""<!doctype html>
             <strong style="font-size:13.5px;">Team Chat</strong>
             <div class="sub">Chat with your 8 agents, ask questions, or assign tasks</div>
           </div>
-          <span id="feedCount" class="pill" style="flex-shrink:0;">0 msgs</span>
+          <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
+            <span id="llmBadge" class="pill gold" style="font-size:9.5px;padding:2px 7px;">Basic</span>
+            <span id="feedCount" class="pill" style="flex-shrink:0;">0 msgs</span>
+          </div>
         </div>
         <div id="meetingFeed" class="feed-list">
           <div class="muted">Say hi to the crew, ask a question, or assign a task below!</div>
@@ -1123,6 +1126,18 @@ OFFICE_HTML = r"""<!doctype html>
       if (Array.isArray(data.tasks)) {
         renderManualTasks(data.tasks);
       }
+      const badge = document.getElementById('llmBadge');
+      if (badge && typeof data.llm_live === 'boolean') {
+        if (data.llm_live) {
+          badge.className = 'pill ok';
+          badge.textContent = '● AI Live';
+          badge.title = `Powered by ${data.llm_provider}`;
+        } else {
+          badge.className = 'pill gold';
+          badge.textContent = 'Basic Mode';
+          badge.title = 'Add a Gemini API key to enable full human-like AI chat';
+        }
+      }
     }
     window.__loadMeetingFeed = loadMeetingFeed;
 
@@ -1130,10 +1145,18 @@ OFFICE_HTML = r"""<!doctype html>
       if (!(await ensureSignedIn())) return;
       const inp = document.getElementById('chatInput');
       const btn = document.getElementById('chatSendBtn');
+      const feed = document.getElementById('meetingFeed');
       const text = inp.value.trim();
       if (!text) return;
       btn.disabled = true;
       btn.textContent = '…';
+      // Show subtle optimistic typing indicator so chat feels alive while the agent thinks
+      const typing = document.createElement('div');
+      typing.id = 'typingBubble';
+      typing.className = 'msg';
+      typing.style.cssText = 'opacity:0.78;border-left-color:#22d3ee;font-style:italic;';
+      typing.textContent = 'Thinking…';
+      if (feed) { feed.appendChild(typing); feed.scrollTop = feed.scrollHeight; }
       try {
         const res = await authFetch('/api/chat/send', {
           method: 'POST',
@@ -1150,6 +1173,8 @@ OFFICE_HTML = r"""<!doctype html>
         await loadMeetingFeed();
         if (window.innerWidth <= 768) setMobileView('chat');
       } finally {
+        const oldTyping = document.getElementById('typingBubble');
+        if (oldTyping) oldTyping.remove();
         btn.disabled = false;
         btn.textContent = 'Send';
       }
@@ -1412,11 +1437,12 @@ OFFICE_HTML = r"""<!doctype html>
       durTxt.textContent = (job.render && job.render.duration_seconds) ? `${job.render.duration_seconds}s` : '';
 
       if (assets.has_video) {
+        const videoFile = assets.video_file || 'output.mp4';
         vid.style.display = 'block';
         thumb.style.display = 'none';
         emptyMsg.style.display = 'none';
-        vid.src = `/api/media/${jobId}/short.mp4${qs}`;
-        pill.textContent = 'Full MP4 Video Preview';
+        vid.src = `/api/media/${jobId}/${videoFile}${qs}`;
+        pill.textContent = `Real MP4 Video (${videoFile})`;
       } else if (assets.has_preview_gif) {
         vid.style.display = 'none';
         vid.removeAttribute('src');
@@ -1462,10 +1488,11 @@ OFFICE_HTML = r"""<!doctype html>
         links.push(`<a class="btn-link" href="/api/media/${jobId}/bundle.zip${qs}" target="_blank" rel="noopener">⬇ Download Bundle (.zip)</a>`);
       }
       if (assets.has_video) {
-        links.push(`<a class="btn-link" href="/api/media/${jobId}/short.mp4${qs}" target="_blank" rel="noopener">⬇ MP4</a>`);
+        const videoFile = assets.video_file || 'output.mp4';
+        links.push(`<a class="btn-link" href="/api/media/${jobId}/${videoFile}${qs}" target="_blank" rel="noopener">⬇ ${escapeHtml(videoFile)}</a>`);
       }
       links.push(`<a class="btn-link" href="${escapeHtml(folderUrl)}" target="_blank" rel="noopener">☁ Open Drive Folder ↗</a>`);
-      const extraFiles = (assets.files || []).filter(f => !['short.mp4','bundle.zip','preview.gif'].includes(f));
+      const extraFiles = (assets.files || []).filter(f => !['output.mp4','short.mp4','bundle.zip','preview.gif'].includes(f));
       extraFiles.forEach(f => links.push(`<a class="pill" style="text-decoration:none;" href="/api/media/${jobId}/${f}${qs}" target="_blank" rel="noopener">${escapeHtml(f)}</a>`));
       document.getElementById('detailLinks').innerHTML = links.join('');
 

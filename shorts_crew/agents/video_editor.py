@@ -68,7 +68,60 @@ class VideoEditorAgent(BaseAgent):
                 },
             )
 
-        # 2. Render each scene clip with smooth Ken Burns zoom (if enabled)
+        # 2. If target GPS coordinates exist, render smooth z=1.0 -> z=1.8 satellite zoom-in directly to output.mp4
+        topic_meta = job.topic.metadata if job.topic and isinstance(job.topic.metadata, dict) else {}
+        if "lat" in topic_meta and "lon" in topic_meta:
+            try:
+                from services.satellite_video import render_satellite_zoom_video
+
+                sat_out = out_dir / "output.mp4"
+                sat_zoom = max(12, min(13, int(topic_meta.get("zoom", 12))))
+                sat_res = render_satellite_zoom_video(
+                    lat=float(topic_meta["lat"]),
+                    lon=float(topic_meta["lon"]),
+                    duration=job.voice.duration_seconds,
+                    voiceover_path=job.voice.audio_path,
+                    ass_captions_path=ass_path,
+                    output_path=sat_out,
+                    zoom=sat_zoom,
+                    fps=fps,
+                    width=w,
+                    height=h,
+                )
+                # Keep short.mp4 alias synced so existing CLI/tests remain compatible
+                shutil.copyfile(sat_out, out_dir / "short.mp4")
+                artifact = RenderArtifact(
+                    video_path=str(sat_out),
+                    thumbnail_path=str(thumb_path),
+                    captions_srt_path=str(srt_path),
+                    captions_ass_path=str(ass_path),
+                    duration_seconds=sat_res["duration_seconds"],
+                    width=sat_res["width"],
+                    height=sat_res["height"],
+                    fps=sat_res["fps"],
+                    has_audio=Path(job.voice.audio_path).exists(),
+                    file_size_bytes=sat_res["file_size_bytes"],
+                    burned_captions=sat_res["burned_captions"],
+                )
+                job.render = artifact
+                size_mb = artifact.file_size_bytes / (1024 * 1024)
+                return (
+                    f"Rendered real Esri satellite zoom MP4 ({artifact.width}x{artifact.height}, {artifact.duration_seconds:.1f}s, {size_mb:.2f} MB, z={sat_zoom}).",
+                    {
+                        "mode": "satellite_zoom_mp4",
+                        "duration_seconds": artifact.duration_seconds,
+                        "size_mb": round(size_mb, 2),
+                        "resolution": f"{artifact.width}x{artifact.height}",
+                        "burned_captions": artifact.burned_captions,
+                        "has_audio": artifact.has_audio,
+                        "zoom_level": sat_zoom,
+                    },
+                )
+            except Exception:
+                # Fall through gracefully to standard scene-clip concat if tile download fails
+                pass
+
+        # 3. Fallback: Render each scene clip with smooth Ken Burns zoom (if enabled)
         clips_dir = out_dir / "clips"
         clips_dir.mkdir(parents=True, exist_ok=True)
         clip_paths: list[Path] = []
