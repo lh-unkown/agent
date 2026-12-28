@@ -75,25 +75,37 @@ class LLMClient:
             return None, "template"
         try:
             if self.active_provider == "gemini":
-                url = (
-                    f"https://generativelanguage.googleapis.com/v1beta/models/"
-                    f"{self.env.gemini_model}:generateContent?key={self.env.gemini_api_key}"
-                )
-                contents = [
-                    {
-                        "role": "model" if m.get("role") == "assistant" else "user",
-                        "parts": [{"text": str(m.get("content", ""))}],
+                convo_lines = [system_prompt, ""]
+                for m in messages:
+                    body = str(m.get("content", "")).strip()
+                    if not body:
+                        continue
+                    role_lbl = "Assistant" if m.get("role") == "assistant" else "Boss"
+                    convo_lines.append(f"{role_lbl}: {body}")
+                convo_lines.append("Assistant:")
+                prompt_text = "\n".join(convo_lines)
+
+                text = self._call_gemini_interactions(prompt_text)
+                if not text:
+                    url = (
+                        f"https://generativelanguage.googleapis.com/v1beta/models/"
+                        f"{self.env.gemini_model}:generateContent?key={self.env.gemini_api_key}"
+                    )
+                    contents = [
+                        {
+                            "role": "model" if m.get("role") == "assistant" else "user",
+                            "parts": [{"text": str(m.get("content", ""))}],
+                        }
+                        for m in messages
+                        if str(m.get("content", "")).strip()
+                    ]
+                    payload = {
+                        "system_instruction": {"parts": [{"text": system_prompt}]},
+                        "contents": contents or [{"role": "user", "parts": [{"text": "Hello"}]}],
+                        "generationConfig": {"temperature": temperature, "maxOutputTokens": 420},
                     }
-                    for m in messages
-                    if str(m.get("content", "")).strip()
-                ]
-                payload = {
-                    "system_instruction": {"parts": [{"text": system_prompt}]},
-                    "contents": contents or [{"role": "user", "parts": [{"text": "Hello"}]}],
-                    "generationConfig": {"temperature": temperature, "maxOutputTokens": 420},
-                }
-                data = _post_json(url, payload, headers={"Content-Type": "application/json"})
-                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    data = _post_json(url, payload, headers={"Content-Type": "application/json", "x-goog-api-key": self.env.gemini_api_key})
+                    text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
                 return (text or None), "gemini"
             if self.active_provider == "openai":
                 url = f"{self.env.openai_base_url}/chat/completions"
@@ -125,7 +137,31 @@ class LLMClient:
             pass
         return None, "template"
 
+    def _call_gemini_interactions(self, input_text: str) -> str:
+        """Call the Gemini v1beta/interactions endpoint with x-goog-api-key header."""
+        url = "https://generativelanguage.googleapis.com/v1beta/interactions"
+        payload = {
+            "model": self.env.gemini_model,
+            "input": input_text,
+        }
+        try:
+            data = _post_json(
+                url,
+                payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": self.env.gemini_api_key,
+                },
+            )
+            return _extract_interaction_text(data)
+        except Exception:
+            return ""
+
     def _call_gemini(self, system_prompt: str, user_prompt: str, temperature: float) -> str:
+        combined = f"{system_prompt}\n\n{user_prompt}"
+        text = self._call_gemini_interactions(combined)
+        if text:
+            return text
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{self.env.gemini_model}:generateContent?key={self.env.gemini_api_key}"
@@ -138,7 +174,7 @@ class LLMClient:
                 "responseMimeType": "application/json",
             },
         }
-        data = _post_json(url, payload, headers={"Content-Type": "application/json"})
+        data = _post_json(url, payload, headers={"Content-Type": "application/json", "x-goog-api-key": self.env.gemini_api_key})
         return data["candidates"][0]["content"]["parts"][0]["text"]
 
     def _call_openai(self, system_prompt: str, user_prompt: str, temperature: float) -> str:
@@ -201,3 +237,39 @@ def _extract_json(text: str) -> dict[str, Any] | None:
         if match:
             return json.loads(match.group(0))
         return None
+
+
+def _extract_interaction_text(data: dict[str, Any]) -> str:
+    """Extract plain text from a Gemini v1beta/interactions JSON response."""
+    if not isinstance(data, dict):
+        return ""
+    if isinstance(data.get("output_text"), str) and data["output_text"].strip():
+        return data["output_text"].strip()
+    if isinstance(data.get("text"), str) and data["text"].strip():
+        return data["text"].strip()
+    outputs = data.get("outputs")
+    if isinstance(outputs, list):
+        parts: list[str] = []
+        for item in outputs:
+            if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
+                parts.append(item["text"].strip())
+        if parts:
+            return "\n".join(parts).strip()
+    output = data.get("output")
+    if isinstance(output, str) and output.strip():
+        return output.strip()
+    if isinstance(output, list):
+        parts = []
+        for item in output:
+            if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
+                parts.append(item["text"].strip())
+        if parts:
+            return "\n".join(parts).strip()
+    candidates = data.get("candidates")
+    if isinstance(candidates, list) and candidates:
+        try:
+            return str(candidates[0]["content"]["parts"][0]["text"]).strip()
+        except Exception:
+            pass
+    return ""
+

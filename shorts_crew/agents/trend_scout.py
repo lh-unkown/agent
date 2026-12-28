@@ -88,7 +88,7 @@ class TrendScoutAgent(BaseAgent):
                 f"Already used topics (do NOT repeat): {', '.join(list(used)[:20]) or 'none'}\n"
                 f"Generate {count} real, verifiable, bizarre places visible on Google Earth with accurate coordinates."
             )
-            data, provider = ctx.llm.generate_json(system_prompt, user_prompt, temperature=0.8)
+            data, provider = ctx.llm.generate_json(system_prompt, user_prompt, temperature=0.95)
             if data and isinstance(data.get("ideas"), list):
                 parsed = []
                 for item in data["ideas"]:
@@ -131,8 +131,13 @@ class TrendScoutAgent(BaseAgent):
     def _fallback_ideas(
         self, ctx: AgentContext, used: set[str], count: int, trend_hints: list[str]
     ) -> list[TopicIdea]:
-        # Prioritize unused curated Earth secrets with real GPS coordinates
+        import random
+
+        # Prioritize unused curated Earth secrets with real GPS coordinates (shuffled for variety)
         fresh_secrets = [s for s in EARTH_SECRETS_CATALOG if s.title.lower().strip() not in used]
+        if not fresh_secrets:
+            fresh_secrets = list(EARTH_SECRETS_CATALOG)
+        random.shuffle(fresh_secrets)
         ideas: list[TopicIdea] = []
         for s in fresh_secrets[:count]:
             ideas.append(
