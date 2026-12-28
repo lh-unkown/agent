@@ -4,9 +4,15 @@ OFFICE_HTML = r"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#040710" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ZoomedSecrets" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2305070f' stroke='%2322d3ee' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='6' fill='none' stroke='%23c084fc' stroke-width='2'/%3E%3C/svg%3E" />
-  <title>ZoomedSecrets — Live Top-Down AI Agents Office</title>
+  <title>ZoomedSecrets HQ — Live Agents Office</title>
   <style>
     :root {
       --bg: #040710;
@@ -324,34 +330,157 @@ OFFICE_HTML = r"""<!doctype html>
     @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .muted { color: var(--muted); font-size: 12px; }
+    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .scene-strip { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .mobile-jobs { display: none; flex-direction: column; gap: 10px; }
+    .m-job-card {
+      background: #080f20; border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+      display: flex; flex-direction: column; gap: 6px; cursor: pointer;
+    }
+    .mobile-nav { display: none; }
+    .mobile-meeting-cta { display: none; }
+    .auth-banner {
+      display: none; padding: 10px 14px; border-radius: 10px;
+      background: rgba(250,204,21,0.1); border: 1px solid rgba(250,204,21,0.45);
+      color: #fef08a; font-size: 12px; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .auth-banner a { color: #38bdf8; font-weight: 700; text-decoration: underline; }
+
+    /* Mobile App Experience (<= 768px) */
+    @media (max-width: 768px) {
+      html, body { overflow-x: hidden; max-width: 100vw; }
+      header { padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); gap: 8px; }
+      .brand h1 { font-size: 14px; }
+      .brand .sub { font-size: 10.5px; max-width: 58vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .header-controls { width: 100%; justify-content: space-between; gap: 6px; }
+      .header-controls #nextMeetingBadge,
+      .header-controls #bossInboxBadge,
+      .header-controls #meetingBtn { display: none !important; }
+      .header-controls #clockBadge { font-size: 10.5px; padding: 4px 8px; }
+      .header-controls #authBtn { font-size: 11px; padding: 6px 10px; min-height: 36px; }
+
+      main { padding: 10px 10px calc(86px + env(safe-area-inset-bottom)); gap: 12px; }
+      .card { padding: 12px; border-radius: 14px; }
+
+      /* Switch cleanly between mobile views via bottom navigation */
+      body[data-mview="office"] #feedCard,
+      body[data-mview="office"] #commandDeck { display: none !important; }
+
+      body[data-mview="chat"] #floorCard,
+      body[data-mview="chat"] #commandDeck { display: none !important; }
+      body[data-mview="chat"] #feedCard { min-height: calc(100vh - 205px); }
+      body[data-mview="chat"] .feed-list { max-height: none; min-height: calc(100vh - 295px); }
+
+      body[data-mview="pitches"] .office-layout,
+      body[data-mview="queue"] .office-layout,
+      body[data-mview="more"] .office-layout { display: none !important; }
+      body[data-mview="pitches"] .tabs,
+      body[data-mview="queue"] .tabs,
+      body[data-mview="more"] .tabs { display: none !important; }
+
+      body[data-mview="pitches"] .tab-pane,
+      body[data-mview="queue"] .tab-pane,
+      body[data-mview="more"] .tab-pane { display: none !important; }
+      body[data-mview="pitches"] #tab-pitches { display: block !important; padding-top: 0; }
+      body[data-mview="queue"] #tab-queue { display: block !important; padding-top: 0; }
+      body[data-mview="more"] #tab-quick,
+      body[data-mview="more"] #tab-settings { display: block !important; }
+      body[data-mview="more"] #tab-settings { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+
+      /* Mobile Floorplan & Controls */
+      .office-layout { gap: 12px; }
+      .floorplan { min-height: 250px; aspect-ratio: 16 / 10.6; }
+      .room-tag { font-size: 6.8px; padding: 2px 5px; top: 4px; left: 4px; letter-spacing: 0.4px; }
+      .meet-screen, .tv-screen { font-size: 5px; letter-spacing: 0.3px; }
+      .worker { width: 38px; }
+      .worker-body { width: 24px; height: 16px; }
+      .shoulders { width: 22px; height: 11px; }
+      .head { width: 15px; height: 15px; font-size: 6px; top: -4px; }
+      .worker-name { font-size: 6.5px; padding: 0 3px; }
+      .worker-badge { font-size: 7.5px; right: -2px; top: -5px; }
+      .speech-bubble { font-size: 7.5px; max-width: 96px; bottom: 30px; padding: 2px 5px; }
+      .holo-globe { width: 24px; height: 24px; }
+      .boss-status-pill { font-size: 5.5px; padding: 1px 4px; }
+
+      .scene-strip {
+        width: 100%; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+        padding-bottom: 4px; scrollbar-width: none;
+      }
+      .scene-strip::-webkit-scrollbar { display: none; }
+      .scene-strip .sub { display: none; }
+      .scene-btn { flex: 0 0 auto; min-height: 36px; padding: 7px 12px; font-size: 12px; }
+
+      .mobile-meeting-cta { display: block; margin-top: 10px; }
+      .mobile-meeting-cta button { width: 100%; min-height: 46px; font-size: 13.5px; }
+
+      /* Touch-friendly inputs & cards (16px avoids iOS Safari focus zoom) */
+      input, select { font-size: 16px; min-height: 44px; padding: 10px 12px; }
+      button { min-height: 42px; font-size: 13px; }
+      #batchSelect { width: 100% !important; min-width: 0 !important; }
+      #approvePitchesBtn { width: 100%; min-height: 48px; font-size: 14px; }
+      .pitch-grid { grid-template-columns: 1fr; }
+      .table-wrap { display: none; }
+      .mobile-jobs { display: flex; }
+
+      /* Fixed Bottom App Navigation Bar */
+      .mobile-nav {
+        display: grid; grid-template-columns: repeat(5, 1fr);
+        position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+        background: rgba(6,10,22,0.96); backdrop-filter: blur(14px);
+        border-top: 1px solid rgba(34,211,238,0.28);
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+        box-shadow: 0 -8px 26px rgba(0,0,0,0.45);
+      }
+      .mnav-btn {
+        background: transparent; border: none; color: #94a3b8;
+        padding: 5px 2px; min-height: 48px; border-radius: 10px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+        font-size: 10px; font-weight: 700; position: relative;
+      }
+      .mnav-btn .ico { font-size: 17px; line-height: 1.1; }
+      .mnav-btn.active { color: #22d3ee; background: rgba(34,211,238,0.12); }
+      .mnav-badge {
+        position: absolute; top: 3px; right: 16%;
+        min-width: 16px; height: 16px; border-radius: 99px;
+        background: var(--gold); color: #05070f; font-size: 9.5px; font-weight: 900;
+        display: none; align-items: center; justify-content: center; padding: 0 4px;
+      }
+    }
   </style>
 </head>
-<body>
+<body data-mview="office">
   <header>
     <div class="brand">
       <div id="modeDot" class="pulse-dot"></div>
       <div>
-        <h1>ZoomedSecrets HQ — Top-Down AI Agents Office</h1>
+        <h1>ZoomedSecrets HQ</h1>
         <div class="sub" id="officeBanner">Connecting to live agent floor…</div>
       </div>
     </div>
-    <div class="row">
+    <div class="row header-controls">
       <span id="clockBadge" class="pill cyan">🕒 --:--:--</span>
       <span id="nextMeetingBadge" class="pill violet">Next 07:30: …</span>
       <span id="bossInboxBadge" class="pill gold">Boss Cabin: 0 waiting</span>
+      <button class="secondary" id="authBtn" onclick="handleAuthClick()" style="display:none;">Sign in with Google</button>
       <button class="gold" id="meetingBtn" onclick="startMorningMeeting()">☀ Run 7:30 AM Idea Meeting Now</button>
     </div>
   </header>
+  <div style="max-width:1460px;margin:10px auto 0;padding:0 12px;">
+    <div id="authBanner" class="auth-banner" role="alert">
+      <span id="authBannerText">Sign in with Google to review your private pitches, watch live chat, and manage ZoomedSecrets HQ from mobile or desktop.</span>
+      <a id="openStandaloneLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Open in Browser to Sign In</a>
+    </div>
+  </div>
 
   <main>
     <section class="office-layout">
-      <div class="card" style="padding:12px;">
+      <div class="card" id="floorCard" style="padding:12px;">
         <div class="top-bar" style="margin-bottom:8px;">
           <div class="row">
             <strong style="font-size:13px;">Top-Down Floorplan</strong>
             <span id="sseBadge" class="pill ok">● LIVE</span>
           </div>
-          <div class="row">
+          <div class="scene-strip">
             <span class="sub">Send workers:</span>
             <button class="scene-btn" onclick="setScene('living')">🌍 Mixed</button>
             <button class="scene-btn" onclick="setScene('desks')">💻 Office</button>
@@ -482,10 +611,13 @@ OFFICE_HTML = r"""<!doctype html>
           <div id="workersLayer"></div>
           <div id="packetsLayer"></div>
         </div>
+        <div class="mobile-meeting-cta">
+          <button class="gold" onclick="startMorningMeeting()">☀ Run 7:30 AM Idea Meeting Now</button>
+        </div>
       </div>
 
       <!-- Live Meeting & Activity Feed -->
-      <div class="card feed-panel">
+      <div class="card feed-panel" id="feedCard">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div>
             <strong style="font-size:13.5px;">Live Meeting & Activity Feed</strong>
@@ -496,11 +628,14 @@ OFFICE_HTML = r"""<!doctype html>
         <div id="meetingFeed" class="feed-list">
           <div class="muted">Click <strong>Run 7:30 AM Idea Meeting Now</strong> to watch the crew gather inside the Meeting Room and debate cases!</div>
         </div>
+        <div class="mobile-meeting-cta">
+          <button class="gold" onclick="startMorningMeeting()">☀ Start Roundtable Discussion</button>
+        </div>
       </div>
     </section>
 
     <!-- Command Deck Tabs -->
-    <section class="card">
+    <section class="card" id="commandDeck">
       <div class="tabs">
         <button class="tab-btn active" data-tab="pitches" onclick="switchTab('pitches')">📥 Morning Pitches (Boss Inbox)</button>
         <button class="tab-btn" data-tab="queue" onclick="switchTab('queue')">🎬 Production Queue & Preview</button>
@@ -515,8 +650,8 @@ OFFICE_HTML = r"""<!doctype html>
             <strong style="font-size:15px;">Daily Submitted Cases — Choose What Proceeds</strong>
             <div class="muted">Agents debate fresh Google Earth secrets daily at <strong id="lblPitchTime">07:30</strong> (<span id="lblTz">Asia/Colombo</span>) and wait at the Boss Cabin before producing.</div>
           </div>
-          <div class="row">
-            <select id="batchSelect" style="width:auto;min-width:260px;" onchange="renderSelectedBatch()"></select>
+          <div class="row" style="width:100%;max-width:560px;">
+            <select id="batchSelect" style="flex:1;min-width:220px;" onchange="renderSelectedBatch()"></select>
             <button class="gold" id="approvePitchesBtn" onclick="approveSelectedPitches()">✓ Approve Selected → Produce Shorts</button>
           </div>
         </div>
@@ -526,10 +661,13 @@ OFFICE_HTML = r"""<!doctype html>
 
       <!-- Tab 2: Production Queue -->
       <div id="tab-queue" class="tab-pane">
-        <table>
-          <thead><tr><th>Job ID</th><th>Title</th><th>QA</th><th>Status</th><th>Publish</th><th>Created</th></tr></thead>
-          <tbody id="jobsBody"></tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Job ID</th><th>Title</th><th>QA</th><th>Status</th><th>Publish</th><th>Created</th></tr></thead>
+            <tbody id="jobsBody"></tbody>
+          </table>
+        </div>
+        <div id="mobileJobsList" class="mobile-jobs"></div>
         <div id="jobDetail" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
           <div class="top-bar">
             <div><h3 id="detailTitle" style="margin:0;font-size:15px;"></h3><div id="detailMeta" class="muted"></div></div>
@@ -539,7 +677,11 @@ OFFICE_HTML = r"""<!doctype html>
             </div>
           </div>
           <div class="preview-grid">
-            <div><video id="detailVideo" controls playsinline></video><div id="detailLinks" class="row" style="margin-top:8px;"></div></div>
+            <div>
+              <video id="detailVideo" controls playsinline></video>
+              <img id="detailThumb" style="display:none;width:100%;border-radius:12px;border:1px solid var(--border);" alt="Short cover preview" />
+              <div id="detailLinks" class="row" style="margin-top:8px;"></div>
+            </div>
             <div>
               <div class="muted"><strong>SEO Description, Coordinates & Tags</strong></div><pre id="detailSeo"></pre>
               <div class="muted"><strong>QA Scorecard</strong></div><pre id="detailQa"></pre>
@@ -600,9 +742,22 @@ OFFICE_HTML = r"""<!doctype html>
     let tzName = 'Asia/Colombo';
     let pitchTimeStr = '07:30';
 
-    function switchTab(name) {
+    function setMobileView(view) {
+      document.body.dataset.mview = view;
+      document.querySelectorAll('.mnav-btn').forEach(b => b.classList.toggle('active', b.dataset.mview === view));
+      if (view === 'pitches') switchTab('pitches', true);
+      else if (view === 'queue') switchTab('queue', true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function switchTab(name, fromMobile = false) {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
       document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+      if (!fromMobile && window.innerWidth <= 768) {
+        const mView = (name === 'quick' || name === 'settings') ? 'more' : name;
+        document.body.dataset.mview = mView;
+        document.querySelectorAll('.mnav-btn').forEach(b => b.classList.toggle('active', b.dataset.mview === mView));
+      }
     }
 
     function updateClock() {
@@ -688,6 +843,11 @@ OFFICE_HTML = r"""<!doctype html>
       document.getElementById('bossRoom').classList.toggle('waiting', pending > 0);
       document.getElementById('bossStatusPill').textContent = pending > 0 ? `${pending} pitch batch(es) waiting!` : 'Inbox clear';
       document.getElementById('bossInboxBadge').textContent = `Boss Cabin: ${pending} waiting`;
+      const mBadge = document.getElementById('mPitchBadge');
+      if (mBadge) {
+        mBadge.style.display = pending > 0 ? 'flex' : 'none';
+        mBadge.textContent = String(pending);
+      }
       document.getElementById('meetingBtn').disabled = snap.mode === 'meeting' || snap.mode === 'producing';
 
       const byId = {};
@@ -732,8 +892,33 @@ OFFICE_HTML = r"""<!doctype html>
       }
     }
 
+    async function authFetch(url, options = {}) {
+      const headers = new Headers(options.headers || {});
+      if (window.__fbGetToken) {
+        const token = await window.__fbGetToken();
+        if (token) headers.set('Authorization', `Bearer ${token}`);
+      }
+      return fetch(url, { ...options, headers });
+    }
+
+    async function ensureSignedIn() {
+      if (!window.__authRequired) return true;
+      if (window.__fbUser) return true;
+      if (window.__fbSignIn) return await window.__fbSignIn();
+      return false;
+    }
+
+    window.handleAuthClick = async () => {
+      if (window.__fbUser && window.__fbSignOut) {
+        await window.__fbSignOut();
+      } else if (window.__fbSignIn) {
+        await window.__fbSignIn();
+      }
+    };
+
     async function setScene(scene) {
-      await fetch(`/api/office/scene/${scene}`, { method: 'POST' });
+      if (!(await ensureSignedIn())) return;
+      await authFetch(`/api/office/scene/${scene}`, { method: 'POST' });
     }
 
     function connectSSE() {
@@ -748,9 +933,8 @@ OFFICE_HTML = r"""<!doctype html>
       }
     }
 
-    async function loadBatches() {
-      const data = await (await fetch('/api/pitches')).json();
-      batches = data.batches || [];
+    function renderBatchesList(list) {
+      batches = list || [];
       const sel = document.getElementById('batchSelect');
       const prev = sel.value;
       if (!batches.length) {
@@ -759,10 +943,24 @@ OFFICE_HTML = r"""<!doctype html>
         document.getElementById('approvePitchesBtn').disabled = true;
         return;
       }
-      sel.innerHTML = batches.map(b => `<option value="${b.batch_id}">${b.scheduled_for} — ${b.status} (${b.pitches.length} cases)</option>`).join('');
+      sel.innerHTML = batches.map(b => `<option value="${b.batch_id}">${b.scheduled_for} — ${b.status} (${(b.pitches||[]).length} cases)</option>`).join('');
       if (prev && batches.some(b => b.batch_id === prev)) sel.value = prev;
       renderSelectedBatch();
     }
+    window.__renderBatchesList = renderBatchesList;
+
+    async function loadBatches() {
+      if (window.__authRequired && !window.__fbUser) {
+        document.getElementById('pitchGrid').innerHTML = '<div class="muted" style="margin-top:10px;">Sign in with Google above to view your daily submitted cases and approve production.</div>';
+        document.getElementById('approvePitchesBtn').disabled = true;
+        return;
+      }
+      const res = await authFetch('/api/pitches');
+      if (!res.ok) return;
+      const data = await res.json();
+      renderBatchesList(data.batches || []);
+    }
+    window.__loadBatches = loadBatches;
 
     function renderSelectedBatch() {
       const id = document.getElementById('batchSelect').value;
@@ -775,8 +973,11 @@ OFFICE_HTML = r"""<!doctype html>
       if (canSelect && selectedPitchIds.size === 0 && batch.pitches.length) selectedPitchIds.add(batch.pitches[0].pitch_id);
       const selList = canSelect ? Array.from(selectedPitchIds) : (batch.selected_ids || []);
       document.getElementById('batchMeta').textContent = `Batch ${batch.batch_id} • Status: ${batch.status} • Ready to produce: ${selList.join(', ') || 'none selected'}`;
+      if (Array.isArray(batch.discussion) && batch.discussion.length) {
+        renderMeetingFeed(batch.discussion);
+      }
 
-      grid.innerHTML = batch.pitches.map(p => {
+      grid.innerHTML = (batch.pitches || []).map(p => {
         const isSel = canSelect ? selectedPitchIds.has(p.pitch_id) : (batch.selected_ids || []).includes(p.pitch_id);
         const coords = (p.metadata && p.metadata.coordinates_label) ? `📍 ${p.metadata.coordinates_label}` : '🌍 Earth Secret';
         const region = (p.metadata && p.metadata.region) ? ` • ${p.metadata.region}` : '';
@@ -803,8 +1004,9 @@ OFFICE_HTML = r"""<!doctype html>
     }
 
     async function startMorningMeeting() {
+      if (!(await ensureSignedIn())) return;
       selectedPitchIds.clear();
-      const res = await fetch('/api/meetings/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ step_delay: 0.75 }) });
+      const res = await authFetch('/api/meetings/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ step_delay: 0.75 }) });
       if (!res.ok) { const e = await res.json(); alert(e.detail || 'Meeting busy'); return; }
       const poll = setInterval(async () => {
         const st = await (await fetch('/api/office/state')).json();
@@ -813,10 +1015,11 @@ OFFICE_HTML = r"""<!doctype html>
     }
 
     async function approveSelectedPitches() {
+      if (!(await ensureSignedIn())) return;
       const batchId = document.getElementById('batchSelect').value;
       const ids = Array.from(selectedPitchIds);
       if (!batchId || !ids.length) { alert('Select at least one case first.'); return; }
-      const res = await fetch(`/api/pitches/${batchId}/select`, {
+      const res = await authFetch(`/api/pitches/${batchId}/select`, {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ pitch_ids: ids, dry_run: true, privacy_status: 'private' })
       });
@@ -829,11 +1032,14 @@ OFFICE_HTML = r"""<!doctype html>
       }, 1800);
     }
 
-    async function loadJobs() {
-      const data = await (await fetch('/api/overview')).json();
+    function renderJobsTable(jobs) {
       const body = document.getElementById('jobsBody');
-      const jobs = data.jobs || [];
-      if (!jobs.length) { body.innerHTML = '<tr><td colspan="6" class="muted">No Shorts yet.</td></tr>'; return; }
+      const mList = document.getElementById('mobileJobsList');
+      if (!jobs || !jobs.length) {
+        body.innerHTML = '<tr><td colspan="6" class="muted">No Shorts yet.</td></tr>';
+        if (mList) mList.innerHTML = '<div class="muted">No Shorts yet. Approve a morning pitch to begin!</div>';
+        return;
+      }
       body.innerHTML = jobs.map(j => `
         <tr class="job-row" onclick="selectJob('${j.job_id}')">
           <td><code>${j.job_id}</code></td>
@@ -844,33 +1050,69 @@ OFFICE_HTML = r"""<!doctype html>
           <td class="muted">${(j.created_at || '').slice(0,19).replace('T',' ')}</td>
         </tr>
       `).join('');
+      if (mList) {
+        mList.innerHTML = jobs.map(j => `
+          <div class="m-job-card" onclick="selectJob('${j.job_id}')">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <span class="pill ${j.status === 'approved' || j.status === 'published' ? 'ok' : 'cyan'}">${j.status}</span>
+              <span class="pill gold">${j.qa_score != null ? 'QA ' + j.qa_score + '/100' : '—'}</span>
+            </div>
+            <div style="font-weight:700;font-size:13.5px;line-height:1.3;">${escapeHtml(j.primary_title || j.topic_title || 'Untitled')}</div>
+            <div class="sub">${escapeHtml(j.publish_status || '—')} • ${(j.created_at || '').slice(0,16).replace('T',' ')}</div>
+          </div>
+        `).join('');
+      }
     }
+    window.__renderJobsTable = renderJobsTable;
+
+    async function loadJobs() {
+      if (window.__authRequired && !window.__fbUser) return;
+      const res = await authFetch('/api/overview');
+      if (!res.ok) return;
+      const data = await res.json();
+      renderJobsTable(data.jobs || []);
+    }
+    window.__loadJobs = loadJobs;
 
     async function selectJob(jobId) {
+      if (!(await ensureSignedIn())) return;
       currentJobId = jobId;
-      const job = await (await fetch(`/api/jobs/${jobId}`)).json();
+      const res = await authFetch(`/api/jobs/${jobId}`);
+      if (!res.ok) return;
+      const job = await res.json();
       document.getElementById('jobDetail').style.display = 'block';
       document.getElementById('detailTitle').textContent = job.seo ? job.seo.primary_title : jobId;
       document.getElementById('detailMeta').textContent = `${job.job_id} • ${job.status} • Slot: ${job.seo ? job.seo.best_posting_window_local : '—'}`;
-      document.getElementById('detailVideo').src = `/api/media/${jobId}/short.mp4?t=${Date.now()}`;
-      document.getElementById('detailLinks').innerHTML = ['short.mp4','thumbnail.png','captions.srt','metadata.json','post_checklist.md'].map(f => `<a class="pill" href="/api/media/${jobId}/${f}" target="_blank">${f}</a>`).join('');
+      const vid = document.getElementById('detailVideo');
+      const thumb = document.getElementById('detailThumb');
+      if (job.render && job.render.video_path && !window.__authRequired) {
+        vid.style.display = 'block';
+        thumb.style.display = 'none';
+        vid.src = `/api/media/${jobId}/short.mp4?t=${Date.now()}`;
+        document.getElementById('detailLinks').innerHTML = ['short.mp4','thumbnail.png','captions.srt','metadata.json','post_checklist.md'].map(f => `<a class="pill" href="/api/media/${jobId}/${f}" target="_blank">${f}</a>`).join('');
+      } else {
+        vid.style.display = 'none';
+        thumb.style.display = 'none';
+        document.getElementById('detailLinks').innerHTML = '<span class="pill cyan">Script, SEO & QA synced — download or render MP4 on desktop</span>';
+      }
       if (job.seo) document.getElementById('detailSeo').textContent = `${job.seo.description}\n\nTags: ${job.seo.tags.join(', ')}\nPinned: ${job.seo.pinned_comment}`;
       if (job.qa) document.getElementById('detailQa').textContent = `${job.qa.summary}\n` + job.qa.checks.map(c => `${c.passed ? '✓' : '✕'} ${c.name} (${c.score}/${c.max_score}) — ${c.note}`).join('\n');
       document.getElementById('detailEvents').textContent = (job.events || []).filter(e => e.status !== 'started').map(e => `[${e.agent_name}] ${e.duration_ms}ms — ${e.summary}`).join('\n');
     }
 
     async function setJobStatus(status) {
-      if (!currentJobId) return;
-      await fetch(`/api/jobs/${currentJobId}/status/${status}`, { method: 'POST' });
+      if (!currentJobId || !(await ensureSignedIn())) return;
+      await authFetch(`/api/jobs/${currentJobId}/status/${status}`, { method: 'POST' });
       selectJob(currentJobId);
       loadJobs();
     }
 
     async function runDirectShort() {
+      if (!(await ensureSignedIn())) return;
       const topic = document.getElementById('directTopic').value.trim() || null;
       const dry_run = document.getElementById('directDryRun').value === 'true';
       const privacy_status = document.getElementById('directPrivacy').value;
-      const res = await fetch('/api/run', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ topic, dry_run, privacy_status }) });
+      const res = await authFetch('/api/run', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ topic, dry_run, privacy_status }) });
       document.getElementById('directMsg').textContent = res.ok ? 'All 8 workers dispatched to Office Area!' : 'Crew busy.';
     }
 
@@ -892,6 +1134,7 @@ OFFICE_HTML = r"""<!doctype html>
     }
 
     async function saveConfig() {
+      if (!(await ensureSignedIn())) return;
       const payload = {
         channel_name: document.getElementById('cfgName').value,
         channel_handle: document.getElementById('cfgHandle').value,
@@ -902,7 +1145,13 @@ OFFICE_HTML = r"""<!doctype html>
         pitches_per_morning: parseInt(document.getElementById('cfgPitchCount').value || '4', 10),
         auto_morning_meeting: document.getElementById('cfgAutoMeeting').value === 'true',
       };
-      const res = await fetch('/api/config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const res = await authFetch('/api/config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      if (res.ok) {
+        const data = await res.json();
+        if (window.__saveConfigToCloud && data.config) {
+          await window.__saveConfigToCloud(data.config);
+        }
+      }
       document.getElementById('cfgStatus').textContent = res.ok ? 'Saved!' : 'Error saving';
       await loadConfig();
     }
@@ -914,13 +1163,176 @@ OFFICE_HTML = r"""<!doctype html>
     (async () => {
       await loadConfig();
       applyOfficeState(await (await fetch('/api/office/state')).json());
-      await loadBatches();
-      await loadJobs();
       connectSSE();
       setInterval(updateClock, 1000);
-      setInterval(loadJobs, 8000);
+      setInterval(() => { if (!window.__authRequired || window.__fbUser) loadJobs(); }, 10000);
     })();
   </script>
+
+  <script type="module">
+    const standaloneUrl = new URL(window.location.href);
+    if (standaloneUrl.hostname === '127.0.0.1') {
+      standaloneUrl.hostname = 'localhost';
+      window.location.replace(standaloneUrl.toString());
+    }
+
+    const fbMeta = await (await fetch('/api/firebase-config')).json();
+    const fbConfig = fbMeta.config || {};
+    window.__authRequired = Boolean(fbMeta.authRequired);
+
+    if (!window.__authRequired || !fbConfig.apiKey) {
+      window.__loadBatches?.();
+      window.__loadJobs?.();
+    } else {
+      const [{ initializeApp }, { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }, { getFirestore, collection, doc, query, where, onSnapshot, setDoc }] = await Promise.all([
+        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js'),
+        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js'),
+        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js'),
+      ]);
+
+      const app = initializeApp(fbConfig);
+      const auth = getAuth(app);
+      const db = getFirestore(app, fbConfig.firestoreDatabaseId);
+      const provider = new GoogleAuthProvider();
+
+      const authBtn = document.getElementById('authBtn');
+      const authBanner = document.getElementById('authBanner');
+      const authBannerText = document.getElementById('authBannerText');
+      const openLink = document.getElementById('openStandaloneLink');
+      authBtn.style.display = 'inline-flex';
+      openLink.href = standaloneUrl.toString();
+
+      function handleFirestoreError(error, operationType, path) {
+        const u = auth.currentUser;
+        const errInfo = {
+          error: error instanceof Error ? error.message : String(error),
+          operationType,
+          path,
+          authInfo: {
+            userId: u?.uid ?? null,
+            email: u?.email ?? null,
+            emailVerified: u?.emailVerified ?? null,
+            isAnonymous: u?.isAnonymous ?? null,
+            tenantId: u?.tenantId ?? null,
+            providerInfo: u?.providerData?.map((p) => ({ providerId: p.providerId, email: p.email })) || [],
+          },
+        };
+        console.error('Firestore Error: ', JSON.stringify(errInfo));
+      }
+
+      window.__fbGetToken = async () => auth.currentUser ? await auth.currentUser.getIdToken() : '';
+
+      window.__fbSignIn = async () => {
+        try {
+          if (window.self !== window.top) {
+            authBanner.style.display = 'flex';
+            openLink.style.display = 'inline';
+          }
+          await signInWithPopup(auth, provider);
+          return true;
+        } catch (err) {
+          authBanner.style.display = 'flex';
+          authBannerText.textContent = 'Sign-in could not complete in this popup. Open the app directly in your browser to sign in.';
+          openLink.style.display = 'inline';
+          return false;
+        }
+      };
+
+      window.__fbSignOut = async () => {
+        await signOut(auth);
+      };
+
+      window.__saveConfigToCloud = async (cfgPayload) => {
+        if (!auth.currentUser) return;
+        try {
+          await setDoc(doc(db, 'channel_configs', auth.currentUser.uid), {
+            ownerId: auth.currentUser.uid,
+            channel_name: cfgPayload.channel_name,
+            channel_handle: cfgPayload.channel_handle,
+            niche: cfgPayload.niche,
+            cta_style: cfgPayload.cta_style,
+            timezone: cfgPayload.timezone,
+            morning_pitch_time: cfgPayload.morning_pitch_time,
+            pitches_per_morning: Number(cfgPayload.pitches_per_morning || 4),
+            auto_morning_meeting: Boolean(cfgPayload.auto_morning_meeting),
+            updatedAt: new Date().toISOString(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, 'write', `channel_configs/${auth.currentUser.uid}`);
+        }
+      };
+
+      let unsubBatches = null;
+      let unsubJobs = null;
+
+      onAuthStateChanged(auth, async (user) => {
+        unsubBatches?.(); unsubBatches = null;
+        unsubJobs?.(); unsubJobs = null;
+        window.__fbUser = user || null;
+
+        if (!user) {
+          authBtn.textContent = 'Sign in with Google';
+          authBanner.style.display = 'flex';
+          window.__connectSSE?.('');
+          window.__renderMeetingFeed?.([]);
+          window.__loadBatches?.();
+          return;
+        }
+
+        authBtn.textContent = `Sign out (${(user.email || '').split('@')[0]})`;
+        authBanner.style.display = 'none';
+
+        try {
+          const token = await user.getIdToken();
+          window.__connectSSE?.(token);
+        } catch (e) {}
+
+        window.__loadMeetingFeed?.();
+
+        const qBatches = query(collection(db, 'pitch_batches'), where('ownerId', '==', user.uid));
+        unsubBatches = onSnapshot(
+          qBatches,
+          (snap) => {
+            const list = snap.docs.map(d => d.data()).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+            window.__renderBatchesList?.(list);
+          },
+          (err) => handleFirestoreError(err, 'list', 'pitch_batches')
+        );
+
+        const qJobs = query(collection(db, 'shorts_jobs'), where('ownerId', '==', user.uid));
+        unsubJobs = onSnapshot(
+          qJobs,
+          (snap) => {
+            const list = snap.docs.map(d => d.data()).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+            window.__renderJobsTable?.(list);
+          },
+          (err) => handleFirestoreError(err, 'list', 'shorts_jobs')
+        );
+
+        window.__loadBatches?.();
+        window.__loadJobs?.();
+      });
+    }
+  </script>
+
+  <nav class="mobile-nav" aria-label="Mobile Navigation">
+    <button class="mnav-btn active" data-mview="office" onclick="setMobileView('office')">
+      <span class="ico">🏢</span><span>Office</span>
+    </button>
+    <button class="mnav-btn" data-mview="chat" onclick="setMobileView('chat')">
+      <span class="ico">💬</span><span>Chat</span>
+    </button>
+    <button class="mnav-btn" data-mview="pitches" onclick="setMobileView('pitches')">
+      <span class="ico">📥</span><span>Pitches</span>
+      <span class="mnav-badge" id="mPitchBadge">0</span>
+    </button>
+    <button class="mnav-btn" data-mview="queue" onclick="setMobileView('queue')">
+      <span class="ico">🎬</span><span>Queue</span>
+    </button>
+    <button class="mnav-btn" data-mview="more" onclick="setMobileView('more')">
+      <span class="ico">⚙</span><span>Config</span>
+    </button>
+  </nav>
 </body>
 </html>
 """

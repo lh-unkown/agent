@@ -1,22 +1,60 @@
 from __future__ import annotations
 
 import json
-import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
 from .models import ShortJob, utc_now_iso
 
+try:
+    import sqlite3  # type: ignore
+    _HAS_SQLITE = True
+except ImportError:
+    sqlite3 = None  # type: ignore
+    _HAS_SQLITE = False
+
 
 class StateStore:
-    """SQLite persistence for jobs, topic history, agent traces, and analytics."""
+    """Persistence for jobs, topic history, agent traces, pitch batches, and analytics.
+
+    Uses SQLite when available (standard Windows/macOS/Linux installs), and gracefully
+    falls back to a thread-safe JSON-backed store on minimal container runtimes without
+    `libsqlite3.so.0` (e.g. Cloud Run `--no-build` base images where Firestore holds durable state).
+    """
 
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._init_schema()
+        self._json_mode = not _HAS_SQLITE
+        self._lock = threading.Lock()
+        if self._json_mode:
+            self._json_path = self.db_path.with_suffix(".json")
+            self._mem = self._load_json_mem()
+        else:
+            self._init_schema()
 
-    def _connect(self) -> sqlite3.Connection:
+    def _load_json_mem(self) -> dict[str, Any]:
+        if self._json_path.exists():
+            try:
+                return json.loads(self._json_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        return {
+            "jobs": {},
+            "topic_history": [],
+            "agent_events": [],
+            "analytics_snapshots": [],
+            "pitch_batches": {},
+        }
+
+    def _flush_json(self) -> None:
+        try:
+            self._json_path.write_text(json.dumps(self._mem, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _connect(self) -> Any:
         conn = sqlite3.connect(str(self.db_path))
         conn.row_factory = sqlite3.Row
         return conn
@@ -87,7 +125,7 @@ class StateStore:
 
     def save_job(self, job: ShortJob) -> None:
         job.updated_at = utc_now_iso()
-        payload = json.dumps(job.to_dict(), ensure_ascii=False)
+        job_dict = job.to_dict()
         topic_title = job.topic.title if job.topic else job.requested_topic
         primary_title = job.seo.primary_title if job.seo else None
         qa_score = job.qa.total_score if job.qa else None
@@ -95,6 +133,26 @@ class StateStore:
         publish_status = job.publish.status if job.publish else None
         video_url = job.publish.video_url if job.publish else None
 
+        if self._json_mode:
+            with self._lock:
+                self._mem["jobs"][job.job_id] = {
+                    "job_id": job.job_id,
+                    "status": job.status,
+                    "topic_title": topic_title,
+                    "primary_title": primary_title,
+                    "qa_score": qa_score,
+                    "qa_passed": qa_passed,
+                    "publish_status": publish_status,
+                    "video_url": video_url,
+                    "output_dir": job.output_dir,
+                    "payload": job_dict,
+                    "created_at": job.created_at,
+                    "updated_at": job.updated_at,
+                }
+                self._flush_json()
+            return
+
+        payload = json.dumps(job_dict, ensure_ascii=False)
         with self._connect() as conn:
             conn.execute(
                 """
@@ -131,6 +189,20 @@ class StateStore:
             )
 
     def record_topic(self, topic_title: str, pillar: str, source: str, job_id: str) -> None:
+        if self._json_mode:
+            with self._lock:
+                self._mem["topic_history"].append(
+                    {
+                        "topic_title": topic_title,
+                        "pillar": pillar,
+                        "source": source,
+                        "job_id": job_id,
+                        "created_at": utc_now_iso(),
+                    }
+                )
+                self._flush_json()
+            return
+
         with self._connect() as conn:
             conn.execute(
                 "INSERT INTO topic_history (topic_title, pillar, source, job_id, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -138,6 +210,10 @@ class StateStore:
             )
 
     def get_used_topics(self, limit: int = 200) -> list[str]:
+        if self._json_mode:
+            with self._lock:
+                return [t["topic_title"] for t in reversed(self._mem["topic_history"][-limit:])]
+
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT topic_title FROM topic_history ORDER BY id DESC LIMIT ?",
@@ -156,6 +232,25 @@ class StateStore:
         details: dict[str, Any] | None = None,
         timestamp: str | None = None,
     ) -> None:
+        ts = timestamp or utc_now_iso()
+        if self._json_mode:
+            with self._lock:
+                self._mem["agent_events"].append(
+                    {
+                        "job_id": job_id,
+                        "agent_name": agent_name,
+                        "stage": stage,
+                        "status": status,
+                        "duration_ms": duration_ms,
+                        "summary": summary,
+                        "details": details or {},
+                        "timestamp": ts,
+                    }
+                )
+                if len(self._mem["agent_events"]) > 300:
+                    self._mem["agent_events"] = self._mem["agent_events"][-300:]
+            return
+
         with self._connect() as conn:
             conn.execute(
                 """
@@ -170,11 +265,20 @@ class StateStore:
                     duration_ms,
                     summary,
                     json.dumps(details or {}, ensure_ascii=False),
-                    timestamp or utc_now_iso(),
+                    ts,
                 ),
             )
 
     def list_jobs(self, limit: int = 50) -> list[dict[str, Any]]:
+        if self._json_mode:
+            with self._lock:
+                items = sorted(
+                    self._mem["jobs"].values(),
+                    key=lambda r: r.get("created_at", ""),
+                    reverse=True,
+                )[:limit]
+                return [{k: v for k, v in r.items() if k != "payload"} for r in items]
+
         with self._connect() as conn:
             rows = conn.execute(
                 """
@@ -187,6 +291,11 @@ class StateStore:
         return [dict(r) for r in rows]
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
+        if self._json_mode:
+            with self._lock:
+                rec = self._mem["jobs"].get(job_id)
+                return dict(rec["payload"]) if rec else None
+
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT payload_json FROM jobs WHERE job_id = ?",
@@ -197,6 +306,19 @@ class StateStore:
         return json.loads(row["payload_json"])
 
     def update_job_status(self, job_id: str, new_status: str) -> dict[str, Any] | None:
+        if self._json_mode:
+            with self._lock:
+                rec = self._mem["jobs"].get(job_id)
+                if not rec:
+                    return None
+                now = utc_now_iso()
+                rec["status"] = new_status
+                rec["updated_at"] = now
+                rec["payload"]["status"] = new_status
+                rec["payload"]["updated_at"] = now
+                self._flush_json()
+                return dict(rec["payload"])
+
         data = self.get_job(job_id)
         if not data:
             return None
@@ -212,6 +334,21 @@ class StateStore:
     def save_analytics_snapshot(
         self, video_id: str, title: str, views: int, likes: int, comments: int
     ) -> None:
+        if self._json_mode:
+            with self._lock:
+                self._mem["analytics_snapshots"].append(
+                    {
+                        "video_id": video_id,
+                        "title": title,
+                        "views": views,
+                        "likes": likes,
+                        "comments": comments,
+                        "fetched_at": utc_now_iso(),
+                    }
+                )
+                self._flush_json()
+            return
+
         with self._connect() as conn:
             conn.execute(
                 """
@@ -222,6 +359,10 @@ class StateStore:
             )
 
     def get_recent_analytics(self, limit: int = 30) -> list[dict[str, Any]]:
+        if self._json_mode:
+            with self._lock:
+                return list(reversed(self._mem["analytics_snapshots"][-limit:]))
+
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM analytics_snapshots ORDER BY fetched_at DESC LIMIT ?",
@@ -244,6 +385,24 @@ class StateStore:
         created = created_at or now
         sel = selected_ids or []
         jobs = job_ids or []
+        batch_obj = {
+            "batch_id": batch_id,
+            "scheduled_for": scheduled_for,
+            "status": status,
+            "pitches": pitches,
+            "discussion": discussion,
+            "selected_ids": sel,
+            "job_ids": jobs,
+            "created_at": created,
+            "updated_at": now,
+        }
+
+        if self._json_mode:
+            with self._lock:
+                self._mem["pitch_batches"][batch_id] = batch_obj
+                self._flush_json()
+            return batch_obj
+
         with self._connect() as conn:
             conn.execute(
                 """
@@ -271,19 +430,14 @@ class StateStore:
                     now,
                 ),
             )
-        return {
-            "batch_id": batch_id,
-            "scheduled_for": scheduled_for,
-            "status": status,
-            "pitches": pitches,
-            "discussion": discussion,
-            "selected_ids": sel,
-            "job_ids": jobs,
-            "created_at": created,
-            "updated_at": now,
-        }
+        return batch_obj
 
     def get_pitch_batch(self, batch_id: str) -> dict[str, Any] | None:
+        if self._json_mode:
+            with self._lock:
+                b = self._mem["pitch_batches"].get(batch_id)
+                return dict(b) if b else None
+
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM pitch_batches WHERE batch_id = ?", (batch_id,)).fetchone()
         if not row:
@@ -291,6 +445,14 @@ class StateStore:
         return _hydrate_batch(row)
 
     def list_pitch_batches(self, limit: int = 20) -> list[dict[str, Any]]:
+        if self._json_mode:
+            with self._lock:
+                return sorted(
+                    self._mem["pitch_batches"].values(),
+                    key=lambda b: b.get("created_at", ""),
+                    reverse=True,
+                )[:limit]
+
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM pitch_batches ORDER BY created_at DESC LIMIT ?",
@@ -299,10 +461,41 @@ class StateStore:
         return [_hydrate_batch(r) for r in rows]
 
     def count_pending_pitch_batches(self) -> int:
+        if self._json_mode:
+            with self._lock:
+                return sum(1 for b in self._mem["pitch_batches"].values() if b.get("status") == "awaiting_selection")
+
         with self._connect() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM pitch_batches WHERE status = 'awaiting_selection'").fetchone()[0])
 
     def get_summary_stats(self) -> dict[str, Any]:
+        if self._json_mode:
+            with self._lock:
+                jobs = list(self._mem["jobs"].values())
+                total = len(jobs)
+                passed = sum(1 for j in jobs if j.get("qa_passed") == 1)
+                published = sum(
+                    1
+                    for j in jobs
+                    if j.get("status") == "published"
+                    or str(j.get("publish_status") or "").startswith("uploaded_")
+                    or j.get("publish_status") == "scheduled"
+                )
+                awaiting = sum(1 for j in jobs if j.get("status") in ("awaiting_approval", "ready"))
+                scores = [j["qa_score"] for j in jobs if j.get("qa_score") is not None]
+                pending_pitches = sum(
+                    1 for b in self._mem["pitch_batches"].values() if b.get("status") == "awaiting_selection"
+                )
+                return {
+                    "total_jobs": total,
+                    "qa_passed_jobs": passed,
+                    "published_jobs": published,
+                    "awaiting_review": awaiting,
+                    "avg_qa_score": round(sum(scores) / len(scores), 1) if scores else 0.0,
+                    "topics_tracked": len(self._mem["topic_history"]),
+                    "pending_pitch_batches": pending_pitches,
+                }
+
         with self._connect() as conn:
             total = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
             passed = conn.execute("SELECT COUNT(*) FROM jobs WHERE qa_passed = 1").fetchone()[0]
@@ -328,7 +521,7 @@ class StateStore:
         }
 
 
-def _hydrate_batch(row: sqlite3.Row) -> dict[str, Any]:
+def _hydrate_batch(row: Any) -> dict[str, Any]:
     return {
         "batch_id": row["batch_id"],
         "scheduled_for": row["scheduled_for"],

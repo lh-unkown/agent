@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 import queue
 import threading
 import time
@@ -9,10 +11,28 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 
+from .cloud_auth import (
+    get_firestore_admin_client,
+    is_cloud_auth_enforced,
+    load_firebase_client_config,
+    verify_optional_owner_token,
+    verify_owner_request,
+)
+
+
+def _token_is_owner(token: str) -> bool:
+    return verify_optional_owner_token(token) is not None
+
+
+def _request_is_owner(request: Request) -> bool:
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        return False
+    return _token_is_owner(auth_header.split(" ", 1)[1].strip())
 from .config import load_channel_config, save_channel_config
 from .office import GLOBAL_OFFICE_HUB
 from .office_ui import OFFICE_HTML
@@ -50,25 +70,121 @@ class ConfigUpdateRequest(BaseModel):
     auto_morning_meeting: bool | None = None
 
 
+def _sync_batch_to_firestore(batch: dict[str, Any], owner_id: str) -> None:
+    db = get_firestore_admin_client()
+    if db is None:
+        return
+    try:
+        payload = {
+            "ownerId": owner_id,
+            "batch_id": batch["batch_id"],
+            "scheduled_for": batch["scheduled_for"],
+            "status": batch["status"],
+            "pitches": batch["pitches"],
+            "discussion": batch["discussion"],
+            "selected_ids": batch.get("selected_ids", []),
+            "job_ids": batch.get("job_ids", []),
+            "created_at": batch["created_at"],
+            "updated_at": batch["updated_at"],
+        }
+        db.collection("pitch_batches").document(batch["batch_id"]).set(payload)
+    except Exception:
+        pass
+
+
+def _sync_job_to_firestore(job_dict: dict[str, Any], owner_id: str) -> None:
+    db = get_firestore_admin_client()
+    if db is None:
+        return
+    try:
+        summary = {
+            "script": job_dict.get("script"),
+            "seo": job_dict.get("seo"),
+            "qa": job_dict.get("qa"),
+            "publish": job_dict.get("publish"),
+            "events": [e for e in job_dict.get("events", []) if e.get("status") != "started"][-12:],
+        }
+        summary_str = json.dumps(summary, ensure_ascii=False)[:29500]
+        doc = {
+            "ownerId": owner_id,
+            "job_id": job_dict["job_id"],
+            "status": job_dict["status"],
+            "topic_title": (job_dict.get("topic") or {}).get("title") or job_dict.get("requested_topic") or "",
+            "primary_title": (job_dict.get("seo") or {}).get("primary_title") or "",
+            "qa_score": int((job_dict.get("qa") or {}).get("total_score") or 0),
+            "publish_status": (job_dict.get("publish") or {}).get("status") or "",
+            "summary_json": summary_str,
+            "created_at": job_dict["created_at"],
+            "updated_at": job_dict["updated_at"],
+        }
+        db.collection("shorts_jobs").document(job_dict["job_id"]).set(doc)
+    except Exception:
+        pass
+
+
+def _sync_config_to_firestore(cfg_dict: dict[str, Any], owner_id: str) -> None:
+    db = get_firestore_admin_client()
+    if db is None:
+        return
+    try:
+        doc = {
+            "ownerId": owner_id,
+            "channel_name": cfg_dict["channel_name"],
+            "channel_handle": cfg_dict["channel_handle"],
+            "niche": cfg_dict["niche"],
+            "cta_style": cfg_dict["cta_style"],
+            "timezone": cfg_dict["timezone"],
+            "morning_pitch_time": cfg_dict["morning_pitch_time"],
+            "pitches_per_morning": int(cfg_dict["pitches_per_morning"]),
+            "auto_morning_meeting": bool(cfg_dict["auto_morning_meeting"]),
+            "updatedAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        }
+        db.collection("channel_configs").document(owner_id).set(doc)
+    except Exception:
+        pass
+
+
 def create_app() -> FastAPI:
-    app = FastAPI(title="ZoomedSecrets — Live AI Agents Office", version="0.2.0")
+    app = FastAPI(title="ZoomedSecrets — Live Top-Down AI Agents Office", version="0.3.0")
     lock = threading.Lock()
-    state: dict[str, Any] = {"running": False, "last_error": None, "last_job_id": None}
+    state: dict[str, Any] = {"running": False, "last_error": None, "last_job_id": None, "owner_uid": os.getenv("OWNER_UID", "").strip()}
     fired_morning_dates: set[str] = set()
 
-    def get_director() -> AgentGroupDirector:
-        return AgentGroupDirector(config=load_channel_config(), office=GLOBAL_OFFICE_HUB)
+    def _resolve_owner_uid() -> str:
+        if state["owner_uid"]:
+            return str(state["owner_uid"])
+        db = get_firestore_admin_client()
+        if db is not None:
+            try:
+                docs = list(db.collection("channel_configs").limit(1).stream())
+                if docs:
+                    uid = str(docs[0].to_dict().get("ownerId") or docs[0].id)
+                    state["owner_uid"] = uid
+                    return uid
+            except Exception:
+                pass
+        return "local"
 
-    def _start_meeting_bg(count: int | None = None, step_delay: float = 0.7) -> None:
+    def get_director() -> AgentGroupDirector:
+        cfg = load_channel_config()
+        if is_cloud_auth_enforced():
+            # Use writable /tmp on Cloud Run for ephemeral working media & SQLite scratch
+            cfg.output_dir = Path("/tmp/zoomedsecrets/output")
+            cfg.db_path = Path("/tmp/zoomedsecrets/shorts_crew.db")
+        return AgentGroupDirector(config=cfg, office=GLOBAL_OFFICE_HUB)
+
+    def _start_meeting_bg(count: int | None = None, step_delay: float = 0.7, owner_id: str | None = None) -> None:
         if not lock.acquire(blocking=False):
             return
         state["running"] = True
         state["last_error"] = None
+        resolved_owner = owner_id or _resolve_owner_uid()
 
         def _worker() -> None:
             try:
                 director = get_director()
-                director.hold_morning_meeting(count=count, step_delay=step_delay)
+                batch = director.hold_morning_meeting(count=count, step_delay=step_delay)
+                _sync_batch_to_firestore(batch, resolved_owner)
             except Exception as exc:
                 state["last_error"] = str(exc)
                 GLOBAL_OFFICE_HUB.reset_idle(f"Meeting error: {exc}")
@@ -109,8 +225,15 @@ def create_app() -> FastAPI:
     except Exception:
         pass
 
+    @app.get("/api/firebase-config")
+    def firebase_config() -> dict[str, Any]:
+        return {
+            "config": load_firebase_client_config(),
+            "authRequired": is_cloud_auth_enforced(),
+        }
+
     @app.post("/api/office/scene/{scene}")
-    def switch_office_scene(scene: str) -> dict[str, Any]:
+    def switch_office_scene(scene: str, user: dict[str, Any] = Depends(verify_owner_request)) -> dict[str, Any]:
         allowed = {"desks", "tea", "lobby", "meeting_preview", "living"}
         if scene not in allowed:
             raise HTTPException(status_code=400, detail=f"Scene must be one of {sorted(allowed)}")
@@ -118,7 +241,7 @@ def create_app() -> FastAPI:
         return {"ok": True, "scene": scene}
 
     @app.get("/api/overview")
-    def overview() -> dict[str, Any]:
+    def overview(user: dict[str, Any] = Depends(verify_owner_request)) -> dict[str, Any]:
         director = get_director()
         return {
             "health": director.health_summary(),
@@ -131,21 +254,61 @@ def create_app() -> FastAPI:
         }
 
     @app.get("/api/office/state")
-    def office_state() -> dict[str, Any]:
-        return GLOBAL_OFFICE_HUB.snapshot()
+    def office_state(request: Request) -> dict[str, Any]:
+        snap = GLOBAL_OFFICE_HUB.snapshot()
+        if is_cloud_auth_enforced() and not _request_is_owner(request):
+            snap["meeting_feed"] = []
+        return snap
+
+    @app.get("/api/office/feed")
+    def office_feed(user: dict[str, Any] = Depends(verify_owner_request)) -> dict[str, Any]:
+        snap = GLOBAL_OFFICE_HUB.snapshot()
+        feed = list(snap.get("meeting_feed", []))
+        if not feed:
+            # Populate from most recent saved pitch batch so chat is never blank after restart
+            director = get_director()
+            batches = director.store.list_pitch_batches(limit=1)
+            if batches:
+                feed = list(batches[0].get("discussion", []))
+            elif get_firestore_admin_client() is not None:
+                try:
+                    db = get_firestore_admin_client()
+                    docs = list(
+                        db.collection("pitch_batches")
+                        .where("ownerId", "==", str(user["uid"]))
+                        .limit(5)
+                        .stream()
+                    )
+                    if docs:
+                        latest = max((d.to_dict() for d in docs), key=lambda x: x.get("created_at", ""))
+                        feed = list(latest.get("discussion", []))
+                except Exception:
+                    pass
+        return {
+            "mode": snap.get("mode"),
+            "banner": snap.get("banner"),
+            "meeting_feed": feed,
+            "timestamp": snap.get("timestamp"),
+        }
 
     @app.get("/api/office/stream")
-    async def office_stream() -> StreamingResponse:
+    async def office_stream(token: str = "") -> StreamingResponse:
+        include_chat = (not is_cloud_auth_enforced()) or _token_is_owner(token)
         q = GLOBAL_OFFICE_HUB.subscribe()
 
         async def _events():
             try:
-                import json
-
-                yield f"data: {json.dumps(GLOBAL_OFFICE_HUB.snapshot(), ensure_ascii=False)}\n\n"
+                snap = GLOBAL_OFFICE_HUB.snapshot()
+                if not include_chat:
+                    snap["meeting_feed"] = []
+                yield f"data: {json.dumps(snap, ensure_ascii=False)}\n\n"
                 while True:
                     try:
                         msg = await asyncio.get_running_loop().run_in_executor(None, lambda: q.get(timeout=15.0))
+                        if not include_chat:
+                            parsed = json.loads(msg)
+                            parsed["meeting_feed"] = []
+                            msg = json.dumps(parsed, ensure_ascii=False)
                         yield f"data: {msg}\n\n"
                     except queue.Empty:
                         yield ": keepalive\n\n"
@@ -155,43 +318,107 @@ def create_app() -> FastAPI:
         return StreamingResponse(_events(), media_type="text/event-stream")
 
     @app.post("/api/meetings/start")
-    def start_meeting(req: StartMeetingRequest) -> dict[str, Any]:
+    def start_meeting(
+        req: StartMeetingRequest,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
         if state["running"]:
             raise HTTPException(status_code=409, detail="Agents are currently busy in a meeting or production run.")
-        _start_meeting_bg(count=req.count, step_delay=max(0.0, min(3.0, req.step_delay)))
+        if user.get("uid"):
+            state["owner_uid"] = str(user["uid"])
+        _start_meeting_bg(
+            count=req.count,
+            step_delay=max(0.0, min(3.0, req.step_delay)),
+            owner_id=str(user.get("uid", "local")),
+        )
         return {"accepted": True, "message": "Morning idea roundtable started."}
 
     @app.get("/api/pitches")
-    def list_pitches(limit: int = 20) -> dict[str, Any]:
+    def list_pitches(
+        limit: int = 20,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
         director = get_director()
-        return {"batches": director.store.list_pitch_batches(limit=limit)}
+        batches = director.store.list_pitch_batches(limit=limit)
+        if not batches and get_firestore_admin_client() is not None:
+            try:
+                db = get_firestore_admin_client()
+                docs = (
+                    db.collection("pitch_batches")
+                    .where("ownerId", "==", str(user["uid"]))
+                    .limit(limit)
+                    .stream()
+                )
+                batches = sorted(
+                    [d.to_dict() for d in docs],
+                    key=lambda x: x.get("created_at", ""),
+                    reverse=True,
+                )
+            except Exception:
+                pass
+        return {"batches": batches}
 
     @app.get("/api/pitches/{batch_id}")
-    def get_pitch(batch_id: str) -> dict[str, Any]:
+    def get_pitch(
+        batch_id: str,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
         director = get_director()
         batch = director.store.get_pitch_batch(batch_id)
         if not batch:
+            db = get_firestore_admin_client()
+            if db is not None:
+                snap = db.collection("pitch_batches").document(batch_id).get()
+                if snap.exists and snap.to_dict().get("ownerId") == str(user["uid"]):
+                    return snap.to_dict()
             raise HTTPException(status_code=404, detail="Pitch batch not found")
         return batch
 
     @app.post("/api/pitches/{batch_id}/select")
-    def select_pitches(batch_id: str, req: SelectPitchesRequest) -> dict[str, Any]:
+    def select_pitches(
+        batch_id: str,
+        req: SelectPitchesRequest,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
         if not req.pitch_ids:
             raise HTTPException(status_code=400, detail="Select at least one pitch_id.")
         if not lock.acquire(blocking=False):
             raise HTTPException(status_code=409, detail="Agents are currently busy.")
         state["running"] = True
         state["last_error"] = None
+        owner_id = str(user.get("uid", "local"))
 
         def _worker() -> None:
             try:
                 director = get_director()
+                # Hydrate batch from Firestore into local scratch if container restarted
+                if not director.store.get_pitch_batch(batch_id):
+                    db = get_firestore_admin_client()
+                    if db is not None:
+                        snap = db.collection("pitch_batches").document(batch_id).get()
+                        if snap.exists and snap.to_dict().get("ownerId") == owner_id:
+                            b = snap.to_dict()
+                            director.store.save_pitch_batch(
+                                batch_id=b["batch_id"],
+                                scheduled_for=b["scheduled_for"],
+                                status=b["status"],
+                                pitches=b["pitches"],
+                                discussion=b["discussion"],
+                                selected_ids=b.get("selected_ids", []),
+                                job_ids=b.get("job_ids", []),
+                                created_at=b.get("created_at"),
+                            )
                 jobs = director.produce_selected_pitches(
                     batch_id=batch_id,
                     pitch_ids=req.pitch_ids,
                     dry_run=req.dry_run,
                     privacy_status=req.privacy_status,
                 )
+                for j in jobs:
+                    _sync_job_to_firestore(j.to_dict(), owner_id)
+                updated_batch = director.store.get_pitch_batch(batch_id)
+                if updated_batch:
+                    _sync_batch_to_firestore(updated_batch, owner_id)
                 if jobs:
                     state["last_job_id"] = jobs[-1].job_id
             except Exception as exc:
@@ -224,7 +451,10 @@ def create_app() -> FastAPI:
         }
 
     @app.post("/api/config")
-    def update_config(req: ConfigUpdateRequest) -> dict[str, Any]:
+    def update_config(
+        req: ConfigUpdateRequest,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
         cfg = load_channel_config()
         if req.channel_name is not None:
             cfg.channel_name = req.channel_name.strip() or cfg.channel_name
@@ -249,20 +479,26 @@ def create_app() -> FastAPI:
         if req.auto_morning_meeting is not None:
             cfg.schedule.auto_morning_meeting = bool(req.auto_morning_meeting)
         save_channel_config(cfg)
-        return {"ok": True, "config": get_config()}
+        updated = get_config()
+        _sync_config_to_firestore(updated, str(user.get("uid", "local")))
+        return {"ok": True, "config": updated}
 
     @app.get("/api/ideas")
-    def ideas(count: int = 5) -> dict[str, Any]:
+    def ideas(count: int = 5, user: dict[str, Any] = Depends(verify_owner_request)) -> dict[str, Any]:
         director = get_director()
         items = director.brainstorm(count=max(1, min(10, count)))
         return {"ideas": [vars(i) for i in items]}
 
     @app.post("/api/run")
-    def trigger_run(req: CreateShortRequest) -> dict[str, Any]:
+    def trigger_run(
+        req: CreateShortRequest,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
         if not lock.acquire(blocking=False):
             raise HTTPException(status_code=409, detail="Agent group is already running.")
         state["running"] = True
         state["last_error"] = None
+        owner_id = str(user.get("uid", "local"))
 
         def _worker() -> None:
             try:
@@ -272,6 +508,7 @@ def create_app() -> FastAPI:
                     dry_run=req.dry_run,
                     privacy_status=req.privacy_status,
                 )
+                _sync_job_to_firestore(job.to_dict(), owner_id)
                 state["last_job_id"] = job.job_id
             except Exception as exc:
                 state["last_error"] = str(exc)
@@ -284,25 +521,54 @@ def create_app() -> FastAPI:
         return {"accepted": True, "message": "Agent group started producing your Short."}
 
     @app.get("/api/jobs/{job_id}")
-    def get_job(job_id: str) -> dict[str, Any]:
+    def get_job(job_id: str, user: dict[str, Any] = Depends(verify_owner_request)) -> dict[str, Any]:
         director = get_director()
         data = director.store.get_job(job_id)
         if not data:
+            db = get_firestore_admin_client()
+            if db is not None:
+                snap = db.collection("shorts_jobs").document(job_id).get()
+                if snap.exists and snap.to_dict().get("ownerId") == str(user["uid"]):
+                    d = snap.to_dict()
+                    parsed = json.loads(d.get("summary_json", "{}"))
+                    return {
+                        "job_id": d["job_id"],
+                        "status": d["status"],
+                        "created_at": d["created_at"],
+                        "updated_at": d["updated_at"],
+                        **parsed,
+                    }
             raise HTTPException(status_code=404, detail="Job not found")
         return data
 
     @app.post("/api/jobs/{job_id}/status/{new_status}")
-    def set_job_status(job_id: str, new_status: str) -> dict[str, Any]:
+    def set_job_status(
+        job_id: str,
+        new_status: str,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
         if new_status not in ("approved", "rejected", "awaiting_approval"):
             raise HTTPException(status_code=400, detail="Unsupported status")
         director = get_director()
         updated = director.store.update_job_status(job_id, new_status)
-        if not updated:
-            raise HTTPException(status_code=404, detail="Job not found")
-        return {"ok": True, "status": new_status}
+        if updated:
+            _sync_job_to_firestore(updated, str(user.get("uid", "local")))
+            return {"ok": True, "status": new_status}
+        db = get_firestore_admin_client()
+        if db is not None:
+            ref = db.collection("shorts_jobs").document(job_id)
+            snap = ref.get()
+            if snap.exists and snap.to_dict().get("ownerId") == str(user["uid"]):
+                ref.update({"status": new_status, "updated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat()})
+                return {"ok": True, "status": new_status}
+        raise HTTPException(status_code=404, detail="Job not found")
 
     @app.get("/api/media/{job_id}/{filename}")
-    def get_media(job_id: str, filename: str) -> FileResponse:
+    def get_media(
+        job_id: str,
+        filename: str,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> FileResponse:
         allowed = {"short.mp4", "thumbnail.png", "captions.srt", "metadata.json", "post_checklist.md"}
         if filename not in allowed:
             raise HTTPException(status_code=400, detail="File not allowed")
@@ -315,8 +581,29 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Asset not found")
         return FileResponse(str(path))
 
+    @app.get("/manifest.webmanifest")
+    def manifest() -> dict[str, Any]:
+        return {
+            "name": "ZoomedSecrets HQ — Live Agents Office",
+            "short_name": "ZoomedSecrets",
+            "start_url": "/",
+            "display": "standalone",
+            "background_color": "#040710",
+            "theme_color": "#040710",
+            "icons": [
+                {
+                    "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%2305070f'/%3E%3Ccircle cx='96' cy='96' r='64' fill='none' stroke='%2322d3ee' stroke-width='10'/%3E%3Ccircle cx='96' cy='96' r='28' fill='none' stroke='%23c084fc' stroke-width='10'/%3E%3C/svg%3E",
+                    "sizes": "192x192",
+                    "type": "image/svg+xml",
+                }
+            ],
+        }
+
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
         return HTMLResponse(OFFICE_HTML)
 
     return app
+
+
+app = create_app()

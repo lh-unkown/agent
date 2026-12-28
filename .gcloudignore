@@ -1,0 +1,21 @@
+# Keep ./vendor and runtime app files; exclude caches, venvs, secrets, and generated media.
+.git/
+.gitignore
+.env
+.env.*
+.venv/
+venv/
+secrets/
+output/
+state/
+tests/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.cache/
+.turbo/
+coverage/
+*.map
+*.d.ts
+*.tsbuildinfo

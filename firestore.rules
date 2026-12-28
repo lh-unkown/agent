@@ -1,0 +1,97 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection channel_configs (ID: Firebase Auth UID) ->
+//     ownerId: string (required, immutable, == docId == request.auth.uid, size <= 128)
+//     channel_name: string (required, size 1..120)
+//     channel_handle: string (required, size 1..80)
+//     niche: string (required, size 1..300)
+//     cta_style: string (optional, size <= 300)
+//     timezone: string (required, size 1..80)
+//     morning_pitch_time: string (required, HH:MM format, size == 5)
+//     pitches_per_morning: number (optional, 2..8)
+//     auto_morning_meeting: bool (optional)
+//     updatedAt: string (optional, size <= 64)
+// - Collection pitch_batches (ID: batch_id) ->
+//     Server-written via Admin SDK; owner reads only.
+//     ownerId: string (required, immutable, size <= 128)
+//     batch_id, scheduled_for, status, pitches (list), discussion (list), selected_ids (list), job_ids (list), created_at, updated_at
+// - Collection shorts_jobs (ID: job_id) ->
+//     Server-written via Admin SDK; owner reads only.
+//     ownerId: string (required, immutable, size <= 128)
+//     job_id, status, topic_title, primary_title, qa_score, publish_status, summary_json, created_at, updated_at
+//
+// Access Matrix:
+// - channel_configs/{docId}: get/list/create/update/delete -> owner only (uid == docId && verified owner email); validated schema & immutable ownerId
+// - pitch_batches/{batchId}: get/list -> owner only (resource.data.ownerId == request.auth.uid && verified owner email); create/update/delete -> server Admin SDK only (false)
+// - shorts_jobs/{jobId}: get/list -> owner only (resource.data.ownerId == request.auth.uid && verified owner email); create/update/delete -> server Admin SDK only (false)
+// - All other paths: deny
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwnerEmail() {
+      return isAuthenticated()
+        && request.auth.token.email == 'lasithhipg@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isOwnerEmail() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidChannelConfig(data) {
+      return data.keys().hasAll([
+          'ownerId', 'channel_name', 'channel_handle', 'niche', 'timezone', 'morning_pitch_time'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'channel_name', 'channel_handle', 'niche', 'cta_style',
+          'timezone', 'morning_pitch_time', 'pitches_per_morning', 'auto_morning_meeting', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.channel_name is string && data.channel_name.size() >= 1 && data.channel_name.size() <= 120
+        && data.channel_handle is string && data.channel_handle.size() >= 1 && data.channel_handle.size() <= 80
+        && data.niche is string && data.niche.size() >= 1 && data.niche.size() <= 300
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 80
+        && data.morning_pitch_time is string && data.morning_pitch_time.size() == 5
+        && data.morning_pitch_time.matches('^[0-2][0-9]:[0-5][0-9]$')
+        && (!('cta_style' in data) || (data.cta_style is string && data.cta_style.size() <= 300))
+        && (!('pitches_per_morning' in data) || (data.pitches_per_morning is number && data.pitches_per_morning >= 2 && data.pitches_per_morning <= 8))
+        && (!('auto_morning_meeting' in data) || data.auto_morning_meeting is bool)
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /channel_configs/{docId} {
+      allow get: if isOwner(docId);
+      allow list: if isOwnerEmail() && resource.data.ownerId == request.auth.uid;
+      allow create: if isOwner(docId)
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidChannelConfig(request.resource.data);
+      allow update: if isOwner(docId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidChannelConfig(request.resource.data);
+      allow delete: if isOwner(docId);
+    }
+
+    match /pitch_batches/{batchId} {
+      allow get, list: if isOwnerEmail() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /shorts_jobs/{jobId} {
+      allow get, list: if isOwnerEmail() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

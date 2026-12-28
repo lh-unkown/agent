@@ -19,10 +19,6 @@ class VideoEditorAgent(BaseAgent):
         if not job.visuals or not job.voice or not job.script:
             raise ValueError("VideoEditorAgent requires job.script, job.voice, and job.visuals.")
 
-        ffmpeg = shutil.which("ffmpeg")
-        if not ffmpeg:
-            raise RuntimeError("FFmpeg is required to render MP4 Shorts. Install it with `sudo apt-get install ffmpeg`.")
-
         out_dir = Path(job.output_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         w, h, fps = ctx.config.video.width, ctx.config.video.height, ctx.config.video.fps
@@ -38,6 +34,37 @@ class VideoEditorAgent(BaseAgent):
             height=h,
             highlight_hex=ctx.config.video.caption_highlight,
         )
+
+        # Export cover thumbnail immediately so pre-production bundles always include it
+        thumb_path = out_dir / "thumbnail.png"
+        shutil.copyfile(job.visuals[0].image_path, thumb_path)
+
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            artifact = RenderArtifact(
+                video_path="",
+                thumbnail_path=str(thumb_path),
+                captions_srt_path=str(srt_path),
+                captions_ass_path=str(ass_path),
+                duration_seconds=round(job.voice.duration_seconds, 2),
+                width=w,
+                height=h,
+                fps=fps,
+                has_audio=Path(job.voice.audio_path).exists(),
+                file_size_bytes=thumb_path.stat().st_size,
+                burned_captions=False,
+            )
+            job.render = artifact
+            return (
+                f"Prepared cloud pre-production bundle ({len(job.visuals)} vertical {w}x{h} frames, voiceover, SRT/ASS captions, thumbnail). Run FFmpeg locally to encode MP4.",
+                {
+                    "mode": "preproduction_only",
+                    "duration_seconds": artifact.duration_seconds,
+                    "resolution": f"{w}x{h}",
+                    "has_audio": artifact.has_audio,
+                    "burned_captions": False,
+                },
+            )
 
         # 2. Render each scene clip with smooth Ken Burns zoom (if enabled)
         clips_dir = out_dir / "clips"

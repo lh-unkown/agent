@@ -1,0 +1,72 @@
+{
+  "entities": {
+    "ChannelConfig": {
+      "title": "Channel Configuration",
+      "description": "Owner channel profile, niche, timezone, and daily 07:30 AM meeting schedule.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the owner", "maxLength": 128 },
+        "channel_name": { "type": "string", "description": "YouTube channel name", "maxLength": 120 },
+        "channel_handle": { "type": "string", "description": "YouTube handle", "maxLength": 80 },
+        "niche": { "type": "string", "description": "Channel niche description", "maxLength": 300 },
+        "cta_style": { "type": "string", "description": "Closing call-to-action line", "maxLength": 300 },
+        "timezone": { "type": "string", "description": "IANA timezone", "maxLength": 80 },
+        "morning_pitch_time": { "type": "string", "description": "HH:MM daily meeting time", "maxLength": 10, "pattern": "^[0-9]{2}:[0-9]{2}$" },
+        "pitches_per_morning": { "type": "number", "description": "Count of pitched cases (2-8)" },
+        "auto_morning_meeting": { "type": "boolean", "description": "Whether daily roundtable auto-runs" },
+        "updatedAt": { "type": "string", "description": "ISO-8601 timestamp", "maxLength": 64 }
+      },
+      "required": ["ownerId", "channel_name", "channel_handle", "niche", "timezone", "morning_pitch_time"]
+    },
+    "PitchBatch": {
+      "title": "Morning Pitch Batch",
+      "description": "Daily multi-agent roundtable pitch batch submitted for owner selection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the owner", "maxLength": 128 },
+        "batch_id": { "type": "string", "description": "Unique batch ID", "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "scheduled_for": { "type": "string", "description": "Local display schedule label", "maxLength": 80 },
+        "status": { "type": "string", "description": "discussing | awaiting_selection | in_production | completed", "maxLength": 32 },
+        "pitches": { "type": "array", "description": "Array of pitched cases with critiques and GPS metadata" },
+        "discussion": { "type": "array", "description": "Array of roundtable chat messages" },
+        "selected_ids": { "type": "array", "description": "Selected pitch IDs approved by the owner" },
+        "job_ids": { "type": "array", "description": "Resulting Short job IDs" },
+        "created_at": { "type": "string", "description": "ISO-8601 creation timestamp", "maxLength": 64 },
+        "updated_at": { "type": "string", "description": "ISO-8601 update timestamp", "maxLength": 64 }
+      },
+      "required": ["ownerId", "batch_id", "scheduled_for", "status", "pitches", "discussion", "selected_ids", "job_ids"]
+    },
+    "ShortJob": {
+      "title": "Short Production Job",
+      "description": "Generated YouTube Short script, SEO package, QA report, and status.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the owner", "maxLength": 128 },
+        "job_id": { "type": "string", "description": "Unique job ID", "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "status": { "type": "string", "description": "Job status", "maxLength": 40 },
+        "topic_title": { "type": "string", "description": "Case topic title", "maxLength": 200 },
+        "primary_title": { "type": "string", "description": "SEO title", "maxLength": 200 },
+        "qa_score": { "type": "number", "description": "QA score 0-100" },
+        "publish_status": { "type": "string", "description": "Export/upload status", "maxLength": 64 },
+        "summary_json": { "type": "string", "description": "Compact JSON summary of script, SEO, and QA", "maxLength": 30000 },
+        "created_at": { "type": "string", "description": "ISO-8601 creation timestamp", "maxLength": 64 },
+        "updated_at": { "type": "string", "description": "ISO-8601 update timestamp", "maxLength": 64 }
+      },
+      "required": ["ownerId", "job_id", "status", "created_at"]
+    }
+  },
+  "firestore": {
+    "/channel_configs/{docId}": {
+      "schema": "ChannelConfig",
+      "description": "Owner-scoped ZoomedSecrets channel configuration"
+    },
+    "/pitch_batches/{batchId}": {
+      "schema": "PitchBatch",
+      "description": "Owner-scoped daily 07:30 AM roundtable pitch batches"
+    },
+    "/shorts_jobs/{jobId}": {
+      "schema": "ShortJob",
+      "description": "Owner-scoped Short production jobs and QA summaries"
+    }
+  }
+}
