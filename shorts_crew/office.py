@@ -410,6 +410,61 @@ class OfficeStateHub:
                 a.updated_at = utc_now_iso()
             self._broadcast_locked()
 
+    def post_chat_entry(
+        self,
+        agent_id: str,
+        message: str,
+        sender_role: str = "agent",
+        pitch_title: str = "",
+        verdict: str = "",
+        score: float | None = None,
+        task_id: str = "",
+        msg_id: str | None = None,
+    ) -> dict[str, Any]:
+        import uuid
+
+        entry = {
+            "msg_id": msg_id or f"msg_{uuid.uuid4().hex[:10]}",
+            "agent_id": agent_id,
+            "sender_role": sender_role,
+            "message": message,
+            "pitch_title": pitch_title,
+            "verdict": verdict,
+            "score": score,
+            "task_id": task_id,
+            "timestamp": utc_now_iso(),
+        }
+        with self._lock:
+            self._meeting_feed.append(entry)
+            if len(self._meeting_feed) > 100:
+                self._meeting_feed = self._meeting_feed[-100:]
+            if sender_role == "agent":
+                a = self._agents.get(agent_id)
+                if a:
+                    a.bubble = (message[:46] + "…") if len(message) > 48 else message
+                    a.updated_at = utc_now_iso()
+            self._broadcast_locked()
+        return entry
+
+    def assign_task_animation(self, agent_id: str, summary: str, status: str = "working") -> None:
+        with self._lock:
+            a = self._agents.get(agent_id)
+            if a:
+                a.location = "desk"
+                a.x, a.y = a.desk_x, a.desk_y
+                a.status = status
+                a.bubble = (summary[:44] + "…") if len(summary) > 46 else summary
+                a.current_task = summary[:60]
+                a.updated_at = utc_now_iso()
+            self._handoffs.append(
+                {
+                    "from_agent": "TrendScoutAgent" if agent_id != "TrendScoutAgent" else "QualityReviewAgent",
+                    "to_agent": agent_id,
+                    "timestamp": utc_now_iso(),
+                }
+            )
+            self._broadcast_locked()
+
     def reset_idle(self, message: str | None = None) -> None:
         with self._lock:
             self._mode = "idle"

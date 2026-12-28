@@ -33,6 +33,7 @@ def _request_is_owner(request: Request) -> bool:
     if not auth_header.startswith("Bearer "):
         return False
     return _token_is_owner(auth_header.split(" ", 1)[1].strip())
+from .agents.chat_dispatcher import handle_boss_message
 from .config import load_channel_config, save_channel_config
 from .office import GLOBAL_OFFICE_HUB
 from .office_ui import OFFICE_HTML
@@ -54,6 +55,54 @@ class SelectPitchesRequest(BaseModel):
     pitch_ids: list[str]
     dry_run: bool = True
     privacy_status: str = "private"
+
+
+class ChatMessageRequest(BaseModel):
+    message: str
+    target_agent: str = "auto"
+    mode: str = "auto"  # auto | question | task
+
+
+def _sync_message_to_firestore(msg: dict[str, Any], owner_id: str) -> None:
+    db = get_firestore_admin_client()
+    if db is None:
+        return
+    try:
+        payload = {
+            "ownerId": owner_id,
+            "msg_id": msg["msg_id"],
+            "agent_id": msg["agent_id"],
+            "sender_role": msg.get("sender_role", "agent"),
+            "message": msg["message"],
+            "pitch_title": msg.get("pitch_title", ""),
+            "verdict": msg.get("verdict", ""),
+            "score": msg.get("score"),
+            "task_id": msg.get("task_id", ""),
+            "timestamp": msg["timestamp"],
+        }
+        db.collection("office_messages").document(msg["msg_id"]).set(payload)
+    except Exception:
+        pass
+
+
+def _sync_task_to_firestore(task: dict[str, Any], owner_id: str) -> None:
+    db = get_firestore_admin_client()
+    if db is None:
+        return
+    try:
+        payload = {
+            "ownerId": owner_id,
+            "task_id": task["task_id"],
+            "assigned_agent": task["assigned_agent"],
+            "instruction": task["instruction"],
+            "status": task["status"],
+            "result_summary": task.get("result_summary", ""),
+            "created_at": task["created_at"],
+            "updated_at": task["updated_at"],
+        }
+        db.collection("manual_tasks").document(task["task_id"]).set(payload)
+    except Exception:
+        pass
 
 
 class ConfigUpdateRequest(BaseModel):
@@ -262,34 +311,224 @@ def create_app() -> FastAPI:
 
     @app.get("/api/office/feed")
     def office_feed(user: dict[str, Any] = Depends(verify_owner_request)) -> dict[str, Any]:
+        director = get_director()
         snap = GLOBAL_OFFICE_HUB.snapshot()
         feed = list(snap.get("meeting_feed", []))
-        if not feed:
-            # Populate from most recent saved pitch batch so chat is never blank after restart
-            director = get_director()
+        stored_msgs = director.store.list_chat_messages(limit=50)
+        if not feed and stored_msgs:
+            feed = stored_msgs
+        elif not feed:
             batches = director.store.list_pitch_batches(limit=1)
             if batches:
                 feed = list(batches[0].get("discussion", []))
             elif get_firestore_admin_client() is not None:
                 try:
                     db = get_firestore_admin_client()
-                    docs = list(
-                        db.collection("pitch_batches")
+                    msg_docs = list(
+                        db.collection("office_messages")
                         .where("ownerId", "==", str(user["uid"]))
-                        .limit(5)
+                        .limit(40)
                         .stream()
                     )
-                    if docs:
-                        latest = max((d.to_dict() for d in docs), key=lambda x: x.get("created_at", ""))
-                        feed = list(latest.get("discussion", []))
+                    if msg_docs:
+                        feed = sorted(
+                            [d.to_dict() for d in msg_docs],
+                            key=lambda x: x.get("timestamp", ""),
+                        )
+                    else:
+                        docs = list(
+                            db.collection("pitch_batches")
+                            .where("ownerId", "==", str(user["uid"]))
+                            .limit(5)
+                            .stream()
+                        )
+                        if docs:
+                            latest = max((d.to_dict() for d in docs), key=lambda x: x.get("created_at", ""))
+                            feed = list(latest.get("discussion", []))
                 except Exception:
                     pass
+        tasks = director.store.list_manual_tasks(limit=20)
+        if not tasks and get_firestore_admin_client() is not None:
+            try:
+                db = get_firestore_admin_client()
+                t_docs = list(
+                    db.collection("manual_tasks")
+                    .where("ownerId", "==", str(user["uid"]))
+                    .limit(20)
+                    .stream()
+                )
+                tasks = sorted(
+                    [d.to_dict() for d in t_docs],
+                    key=lambda x: x.get("created_at", ""),
+                    reverse=True,
+                )
+            except Exception:
+                pass
         return {
             "mode": snap.get("mode"),
             "banner": snap.get("banner"),
             "meeting_feed": feed,
+            "tasks": tasks,
             "timestamp": snap.get("timestamp"),
         }
+
+    @app.post("/api/chat/send")
+    def chat_send(
+        req: ChatMessageRequest,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
+        msg_text = req.message.strip()
+        if not msg_text:
+            raise HTTPException(status_code=400, detail="Message cannot be empty.")
+        if len(msg_text) > 1000:
+            raise HTTPException(status_code=400, detail="Message too long (max 1000 chars).")
+        owner_id = str(user.get("uid", "local"))
+        if user.get("uid"):
+            state["owner_uid"] = owner_id
+
+        director = get_director()
+        # 1. Record & broadcast Boss message immediately
+        boss_entry = GLOBAL_OFFICE_HUB.post_chat_entry(
+            agent_id="Boss",
+            sender_role="boss",
+            message=msg_text,
+            verdict="task" if req.mode == "task" else "boss",
+        )
+        director.store.save_chat_message(boss_entry)
+        _sync_message_to_firestore(boss_entry, owner_id)
+
+        # 2. Dispatch to specialist agent (answers problem OR creates/runs manual task)
+        result = handle_boss_message(
+            director=director,
+            message=msg_text,
+            explicit_target=req.target_agent,
+            explicit_mode=req.mode,
+        )
+
+        # 3. Record & broadcast Agent reply
+        agent_entry = GLOBAL_OFFICE_HUB.post_chat_entry(
+            agent_id=result.target_agent,
+            sender_role="agent",
+            message=result.reply_text,
+            verdict=result.verdict,
+            task_id=(result.task or {}).get("task_id", ""),
+        )
+        director.store.save_chat_message(agent_entry)
+        _sync_message_to_firestore(agent_entry, owner_id)
+
+        if result.task:
+            _sync_task_to_firestore(result.task, owner_id)
+
+        # 4. Trigger real background action if requested
+        if result.action == "start_meeting" and not state["running"]:
+            _start_meeting_bg(step_delay=0.65, owner_id=owner_id)
+        elif result.action == "create_short" and result.action_payload:
+            topic = str(result.action_payload.get("topic", "")).strip()
+            if topic and lock.acquire(blocking=False):
+                state["running"] = True
+                state["last_error"] = None
+                task_ref = result.task
+
+                def _run_short_task() -> None:
+                    try:
+                        d = get_director()
+                        job = d.create_short(topic=topic, dry_run=True, privacy_status="private")
+                        _sync_job_to_firestore(job.to_dict(), owner_id)
+                        state["last_job_id"] = job.job_id
+                        if task_ref:
+                            updated_task = d.store.save_manual_task(
+                                task_id=task_ref["task_id"],
+                                assigned_agent=task_ref["assigned_agent"],
+                                instruction=task_ref["instruction"],
+                                status="done",
+                                result_summary=f"Created job {job.job_id} (QA {job.qa.total_score if job.qa else 'N/A'}/100).",
+                                created_at=task_ref["created_at"],
+                            )
+                            _sync_task_to_firestore(updated_task, owner_id)
+                        done_entry = GLOBAL_OFFICE_HUB.post_chat_entry(
+                            agent_id="QualityReviewAgent",
+                            sender_role="agent",
+                            message=f"Short complete! Check Queue for '{topic}' (Job {job.job_id}, QA {job.qa.total_score if job.qa else 'N/A'}/100).",
+                            verdict="task_done",
+                            task_id=(task_ref or {}).get("task_id", ""),
+                        )
+                        d.store.save_chat_message(done_entry)
+                        _sync_message_to_firestore(done_entry, owner_id)
+                    except Exception as exc:
+                        state["last_error"] = str(exc)
+                        GLOBAL_OFFICE_HUB.reset_idle(f"Task error: {exc}")
+                    finally:
+                        state["running"] = False
+                        lock.release()
+
+                threading.Thread(target=_run_short_task, daemon=True).start()
+        elif result.action == "update_time":
+            _sync_config_to_firestore(get_config(), owner_id)
+
+        return {
+            "ok": True,
+            "intent": result.intent,
+            "target_agent": result.target_agent,
+            "boss_message": boss_entry,
+            "agent_reply": agent_entry,
+            "task": result.task,
+            "action": result.action,
+        }
+
+    @app.get("/api/tasks")
+    def list_tasks(
+        limit: int = 30,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
+        director = get_director()
+        tasks = director.store.list_manual_tasks(limit=limit)
+        if not tasks and get_firestore_admin_client() is not None:
+            try:
+                db = get_firestore_admin_client()
+                docs = list(
+                    db.collection("manual_tasks")
+                    .where("ownerId", "==", str(user["uid"]))
+                    .limit(limit)
+                    .stream()
+                )
+                tasks = sorted([d.to_dict() for d in docs], key=lambda x: x.get("created_at", ""), reverse=True)
+            except Exception:
+                pass
+        return {"tasks": tasks}
+
+    @app.post("/api/tasks/{task_id}/status/{new_status}")
+    def update_task_status(
+        task_id: str,
+        new_status: str,
+        user: dict[str, Any] = Depends(verify_owner_request),
+    ) -> dict[str, Any]:
+        if new_status not in ("queued", "in_progress", "done", "cancelled"):
+            raise HTTPException(status_code=400, detail="Invalid task status.")
+        director = get_director()
+        existing = director.store.get_manual_task(task_id)
+        if not existing:
+            db = get_firestore_admin_client()
+            if db is not None:
+                snap = db.collection("manual_tasks").document(task_id).get()
+                if snap.exists and snap.to_dict().get("ownerId") == str(user["uid"]):
+                    existing = snap.to_dict()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Task not found.")
+        updated = director.store.save_manual_task(
+            task_id=task_id,
+            assigned_agent=existing["assigned_agent"],
+            instruction=existing["instruction"],
+            status=new_status,
+            result_summary=existing.get("result_summary", ""),
+            created_at=existing.get("created_at"),
+        )
+        _sync_task_to_firestore(updated, str(user.get("uid", "local")))
+        GLOBAL_OFFICE_HUB.assign_task_animation(
+            existing["assigned_agent"],
+            f"Task {new_status}: {existing['instruction'][:30]}",
+            status="done" if new_status == "done" else "idle",
+        )
+        return {"ok": True, "task": updated}
 
     @app.get("/api/office/stream")
     async def office_stream(token: str = "") -> StreamingResponse:

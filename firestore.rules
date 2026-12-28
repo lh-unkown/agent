@@ -90,6 +90,16 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    match /office_messages/{msgId} {
+      allow get, list: if isOwnerEmail() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /manual_tasks/{taskId} {
+      allow get, list: if isOwnerEmail() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

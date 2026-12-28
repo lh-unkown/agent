@@ -293,7 +293,43 @@ OFFICE_HTML = r"""<!doctype html>
     .feed-panel { display: flex; flex-direction: column; height: 100%; min-height: 520px; }
     .feed-list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 7px; margin-top: 10px; max-height: 445px; }
     .msg { background: #080f20; border-left: 3px solid var(--cyan); border-radius: 8px; padding: 7px 9px; font-size: 11.5px; line-height: 1.38; }
-    .msg .head-row { display: flex; justify-content: space-between; font-size: 10.5px; margin-bottom: 2px; }
+    .msg.boss-msg {
+      background: linear-gradient(135deg, rgba(250,204,21,0.12), rgba(34,211,238,0.08));
+      border-left: none; border-right: 3px solid var(--gold); margin-left: 18px;
+    }
+    .msg .head-row { display: flex; justify-content: space-between; font-size: 10.5px; margin-bottom: 2px; gap: 6px; }
+    .chat-composer {
+      margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .chip-strip {
+      display: flex; gap: 5px; overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch;
+      scrollbar-width: none; padding-bottom: 2px;
+    }
+    .chip-strip::-webkit-scrollbar { display: none; }
+    .chip-btn {
+      flex: 0 0 auto; padding: 4px 9px; font-size: 10.5px; font-weight: 700;
+      border-radius: 999px; background: #0f1a33; color: #cbd5e1; border: 1px solid #263a61;
+      cursor: pointer; min-height: 28px;
+    }
+    .chip-btn.active { background: rgba(34,211,238,0.2); border-color: var(--cyan); color: #fff; }
+    .chip-btn.task-active { background: rgba(250,204,21,0.2); border-color: var(--gold); color: #fef08a; }
+    .chat-input-row { display: flex; gap: 6px; align-items: center; }
+    .chat-input-row input { flex: 1; margin: 0; font-size: 13px; padding: 9px 11px; }
+    .chat-input-row button { flex: 0 0 auto; padding: 9px 14px; }
+    .task-tray {
+      display: none; flex-direction: column; gap: 5px; margin-top: 8px;
+      padding: 7px 8px; border-radius: 9px; background: rgba(15,23,42,0.85);
+      border: 1px solid rgba(250,204,21,0.3); max-height: 118px; overflow-y: auto;
+    }
+    .task-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      font-size: 11px; padding: 4px 6px; border-radius: 6px; background: #080f20;
+    }
+    .task-done-btn {
+      padding: 2px 7px; font-size: 10px; min-height: 24px; border-radius: 6px;
+      background: rgba(52,211,153,0.18); border: 1px solid rgba(52,211,153,0.5); color: #6ee7b7;
+    }
 
     /* Command Tabs */
     .tabs { display: flex; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
@@ -626,10 +662,33 @@ OFFICE_HTML = r"""<!doctype html>
           <span id="feedCount" class="pill">0 msgs</span>
         </div>
         <div id="meetingFeed" class="feed-list">
-          <div class="muted">Click <strong>Run 7:30 AM Idea Meeting Now</strong> to watch the crew gather inside the Meeting Room and debate cases!</div>
+          <div class="muted">Ask any problem or assign a manual task below — or start the <strong>07:30 AM Roundtable</strong>!</div>
         </div>
-        <div class="mobile-meeting-cta">
-          <button class="gold" onclick="startMorningMeeting()">☀ Start Roundtable Discussion</button>
+        <div id="taskTray" class="task-tray"></div>
+        <div class="chat-composer">
+          <div class="chip-strip" id="chatTargetStrip">
+            <button class="chip-btn active" data-target="auto" onclick="setChatTarget('auto')">Auto</button>
+            <button class="chip-btn" data-target="TrendScoutAgent" onclick="setChatTarget('TrendScoutAgent')">@Scout</button>
+            <button class="chip-btn" data-target="ScriptwriterAgent" onclick="setChatTarget('ScriptwriterAgent')">@Script</button>
+            <button class="chip-btn" data-target="GrowthSEOAgent" onclick="setChatTarget('GrowthSEOAgent')">@SEO</button>
+            <button class="chip-btn" data-target="VoiceoverAgent" onclick="setChatTarget('VoiceoverAgent')">@Voice</button>
+            <button class="chip-btn" data-target="VisualProducerAgent" onclick="setChatTarget('VisualProducerAgent')">@Visuals</button>
+            <button class="chip-btn" data-target="VideoEditorAgent" onclick="setChatTarget('VideoEditorAgent')">@Editor</button>
+            <button class="chip-btn" data-target="QualityReviewAgent" onclick="setChatTarget('QualityReviewAgent')">@QA</button>
+            <button class="chip-btn" data-target="PublisherAgent" onclick="setChatTarget('PublisherAgent')">@Publish</button>
+          </div>
+          <div class="chip-strip">
+            <button class="chip-btn active" id="modeAskBtn" onclick="setChatMode('question')">💬 Ask</button>
+            <button class="chip-btn" id="modeTaskBtn" onclick="setChatMode('task')">📋 Task</button>
+            <button class="chip-btn" onclick="quickFill('Why is my retention dropping in the first 3 seconds?','question')">Retention?</button>
+            <button class="chip-btn" onclick="quickFill('task: find 3 new Google Earth mystery cases','task')">Find cases</button>
+            <button class="chip-btn" onclick="quickFill('task: run meeting','task')">Run meeting</button>
+            <button class="chip-btn" onclick="quickFill('task: create short about Great Blue Hole','task')">Make Short</button>
+          </div>
+          <form class="chat-input-row" onsubmit="event.preventDefault(); sendBossChat();">
+            <input id="chatInput" placeholder="Ask a problem or type 'task: …'" autocomplete="off" />
+            <button type="submit" id="chatSendBtn">Send</button>
+          </form>
         </div>
       </div>
     </section>
@@ -874,22 +933,156 @@ OFFICE_HTML = r"""<!doctype html>
         }
       }
 
+      if (Array.isArray(snap.meeting_feed) && snap.meeting_feed.length) {
+        renderMeetingFeed(snap.meeting_feed);
+      }
+    }
+
+    const AGENT_SHORT_MONO = {
+      TrendScoutAgent: 'TS', ScriptwriterAgent: 'SW', GrowthSEOAgent: 'SE',
+      VoiceoverAgent: 'VO', VisualProducerAgent: 'VP', VideoEditorAgent: 'VE',
+      QualityReviewAgent: 'QA', PublisherAgent: 'PB', Boss: '👑'
+    };
+    let chatTarget = 'auto';
+    let chatMode = 'question';
+
+    function setChatTarget(target) {
+      chatTarget = target;
+      document.querySelectorAll('#chatTargetStrip .chip-btn').forEach(b => b.classList.toggle('active', b.dataset.target === target));
+    }
+
+    function setChatMode(mode) {
+      chatMode = mode;
+      document.getElementById('modeAskBtn').classList.toggle('active', mode === 'question');
+      document.getElementById('modeTaskBtn').classList.toggle('task-active', mode === 'task');
+      document.getElementById('chatInput').placeholder =
+        mode === 'task' ? 'Describe the task (e.g. create short about Point Nemo)' : 'Ask a problem or question to your agents…';
+    }
+
+    function quickFill(text, mode) {
+      setChatMode(mode);
+      const inp = document.getElementById('chatInput');
+      inp.value = text;
+      inp.focus();
+    }
+
+    function renderMeetingFeed(msgs) {
       const feed = document.getElementById('meetingFeed');
-      const msgs = snap.meeting_feed || [];
-      document.getElementById('feedCount').textContent = `${msgs.length} msgs`;
-      if (msgs.length) {
-        feed.innerHTML = msgs.map(m => {
-          const col = AGENT_COLORS[m.agent_id] || '#22d3ee';
-          const scoreTxt = m.score != null ? ` • ${Math.round(m.score)}/100` : '';
+      const countEl = document.getElementById('feedCount');
+      const list = Array.isArray(msgs) ? msgs : [];
+      countEl.textContent = `${list.length} msgs`;
+      if (!list.length) {
+        if (window.__authRequired && !window.__fbUser) {
+          feed.innerHTML = '<div class="muted">Sign in with Google above to chat with your agents and assign manual tasks.</div>';
+        } else {
+          feed.innerHTML = '<div class="muted">Ask any problem or assign a manual task below — or start the <strong>07:30 AM Roundtable</strong>!</div>';
+        }
+        return;
+      }
+      feed.innerHTML = list.map(m => {
+        const isBoss = m.sender_role === 'boss' || m.agent_id === 'Boss';
+        const col = isBoss ? '#facc15' : (AGENT_COLORS[m.agent_id] || '#22d3ee');
+        const mono = AGENT_SHORT_MONO[m.agent_id] || 'AI';
+        const name = isBoss ? 'You (Boss)' : (m.agent_id || 'Agent').replace('Agent', '');
+        const verdict = m.verdict ? `<span class="pill" style="padding:1px 6px;font-size:9px;border-color:${col};color:${col};text-transform:uppercase;">${escapeHtml(String(m.verdict).replace(/_/g,' '))}</span>` : '';
+        const scoreTxt = m.score != null ? ` • ${Math.round(m.score)}/100` : '';
+        const topicTag = m.pitch_title ? `<div style="font-size:10px;color:#94a3b8;margin-bottom:2px;">Case: ${escapeHtml(m.pitch_title)}</div>` : '';
+        return `
+          <div class="msg ${isBoss ? 'boss-msg' : ''}" style="${isBoss ? '' : `border-left-color:${col}`};display:flex;gap:8px;align-items:flex-start;">
+            ${isBoss ? '' : `<div style="min-width:25px;height:25px;border-radius:50%;background:${col};color:#05070f;font-size:9px;font-weight:900;display:flex;align-items:center;justify-content:center;margin-top:2px;">${mono}</div>`}
+            <div style="flex:1;min-width:0;">
+              <div class="head-row" style="align-items:center;flex-wrap:wrap;">
+                <span style="display:flex;align-items:center;gap:5px;"><strong style="color:${col}">${name}${scoreTxt}</strong>${verdict}</span>
+                <span class="muted" style="font-size:10px;">${(m.timestamp||'').slice(11,19)}</span>
+              </div>
+              ${topicTag}
+              <div style="word-break:break-word;white-space:pre-line;">${escapeHtml(m.message)}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      feed.scrollTop = feed.scrollHeight;
+    }
+    window.__renderMeetingFeed = renderMeetingFeed;
+
+    function renderManualTasks(tasks) {
+      const tray = document.getElementById('taskTray');
+      const active = (Array.isArray(tasks) ? tasks : []).filter(t => t.status !== 'cancelled').slice(0, 6);
+      if (!active.length) {
+        tray.style.display = 'none';
+        tray.innerHTML = '';
+        return;
+      }
+      tray.style.display = 'flex';
+      tray.innerHTML = `<div style="font-size:10px;font-weight:800;color:#facc15;letter-spacing:0.4px;">ASSIGNED MANUAL TASKS (${active.filter(t => t.status !== 'done').length} open)</div>` +
+        active.map(t => {
+          const isDone = t.status === 'done';
+          const who = (t.assigned_agent || '').replace('Agent', '');
           return `
-            <div class="msg" style="border-left-color:${col}">
-              <div class="head-row"><strong style="color:${col}">${m.agent_id.replace('Agent','')}${scoreTxt}</strong><span class="muted">${(m.timestamp||'').slice(11,19)}</span></div>
-              <div>${escapeHtml(m.message)}</div>
+            <div class="task-row">
+              <div style="min-width:0;flex:1;">
+                <strong style="color:${AGENT_COLORS[t.assigned_agent]||'#22d3ee'}">${escapeHtml(who)}</strong>:
+                <span style="${isDone ? 'text-decoration:line-through;opacity:0.65;' : ''}">${escapeHtml(t.instruction)}</span>
+              </div>
+              ${isDone
+                ? '<span class="pill ok" style="padding:1px 6px;font-size:9px;">DONE</span>'
+                : `<button class="task-done-btn" onclick="markTaskStatus('${t.task_id}','done')">✓ Done</button>`}
             </div>
           `;
         }).join('');
-        feed.scrollTop = feed.scrollHeight;
+    }
+    window.__renderManualTasks = renderManualTasks;
+
+    async function loadMeetingFeed() {
+      if (window.__authRequired && !window.__fbUser) {
+        renderMeetingFeed([]);
+        renderManualTasks([]);
+        return;
       }
+      const res = await authFetch('/api/office/feed');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.meeting_feed) && data.meeting_feed.length) {
+        renderMeetingFeed(data.meeting_feed);
+      }
+      if (Array.isArray(data.tasks)) {
+        renderManualTasks(data.tasks);
+      }
+    }
+    window.__loadMeetingFeed = loadMeetingFeed;
+
+    async function sendBossChat() {
+      if (!(await ensureSignedIn())) return;
+      const inp = document.getElementById('chatInput');
+      const btn = document.getElementById('chatSendBtn');
+      const text = inp.value.trim();
+      if (!text) return;
+      btn.disabled = true;
+      btn.textContent = '…';
+      try {
+        const res = await authFetch('/api/chat/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text, target_agent: chatTarget, mode: chatMode }),
+        });
+        if (!res.ok) {
+          const e = await res.json().catch(() => ({}));
+          alert(e.detail || 'Could not send message.');
+          return;
+        }
+        inp.value = '';
+        await loadMeetingFeed();
+        if (window.innerWidth <= 768) setMobileView('chat');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send';
+      }
+    }
+
+    async function markTaskStatus(taskId, status) {
+      if (!(await ensureSignedIn())) return;
+      const res = await authFetch(`/api/tasks/${taskId}/status/${status}`, { method: 'POST' });
+      if (res.ok) await loadMeetingFeed();
     }
 
     async function authFetch(url, options = {}) {
@@ -921,17 +1114,25 @@ OFFICE_HTML = r"""<!doctype html>
       await authFetch(`/api/office/scene/${scene}`, { method: 'POST' });
     }
 
-    function connectSSE() {
+    let activeEventSource = null;
+    function connectSSE(token = '') {
       const badge = document.getElementById('sseBadge');
+      if (activeEventSource) {
+        try { activeEventSource.close(); } catch (e) {}
+        activeEventSource = null;
+      }
       try {
-        const es = new EventSource('/api/office/stream');
+        const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+        const es = new EventSource(`/api/office/stream${qs}`);
+        activeEventSource = es;
         es.onopen = () => { badge.textContent = '● LIVE'; badge.className = 'pill ok'; };
         es.onmessage = (ev) => applyOfficeState(JSON.parse(ev.data));
         es.onerror = () => { badge.textContent = '● SYNC'; badge.className = 'pill gold'; };
       } catch (e) {
-        setInterval(async () => applyOfficeState(await (await fetch('/api/office/state')).json()), 2000);
+        setInterval(async () => applyOfficeState(await (await authFetch('/api/office/state')).json()), 2000);
       }
     }
+    window.__connectSSE = connectSSE;
 
     function renderBatchesList(list) {
       batches = list || [];

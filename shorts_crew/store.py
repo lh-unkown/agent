@@ -46,6 +46,8 @@ class StateStore:
             "agent_events": [],
             "analytics_snapshots": [],
             "pitch_batches": {},
+            "office_messages": [],
+            "manual_tasks": {},
         }
 
     def _flush_json(self) -> None:
@@ -117,6 +119,28 @@ class StateStore:
                     discussion_json TEXT NOT NULL,
                     selected_ids_json TEXT NOT NULL,
                     job_ids_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS office_messages (
+                    msg_id TEXT PRIMARY KEY,
+                    agent_id TEXT NOT NULL,
+                    sender_role TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    pitch_title TEXT,
+                    verdict TEXT,
+                    score REAL,
+                    task_id TEXT,
+                    timestamp TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS manual_tasks (
+                    task_id TEXT PRIMARY KEY,
+                    assigned_agent TEXT NOT NULL,
+                    instruction TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    result_summary TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -519,6 +543,134 @@ class StateStore:
             "topics_tracked": topics,
             "pending_pitch_batches": pending_pitches,
         }
+
+
+    def save_chat_message(self, msg: dict[str, Any]) -> dict[str, Any]:
+        rec = {
+            "msg_id": str(msg["msg_id"]),
+            "agent_id": str(msg["agent_id"]),
+            "sender_role": str(msg.get("sender_role", "agent")),
+            "message": str(msg["message"]),
+            "pitch_title": str(msg.get("pitch_title", "")),
+            "verdict": str(msg.get("verdict", "")),
+            "score": msg.get("score"),
+            "task_id": str(msg.get("task_id", "")),
+            "timestamp": str(msg.get("timestamp") or utc_now_iso()),
+        }
+        if self._json_mode:
+            with self._lock:
+                msgs = self._mem.setdefault("office_messages", [])
+                msgs.append(rec)
+                if len(msgs) > 120:
+                    self._mem["office_messages"] = msgs[-120:]
+                self._flush_json()
+            return rec
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO office_messages (
+                    msg_id, agent_id, sender_role, message, pitch_title, verdict, score, task_id, timestamp
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["msg_id"],
+                    rec["agent_id"],
+                    rec["sender_role"],
+                    rec["message"],
+                    rec["pitch_title"],
+                    rec["verdict"],
+                    rec["score"],
+                    rec["task_id"],
+                    rec["timestamp"],
+                ),
+            )
+        return rec
+
+    def list_chat_messages(self, limit: int = 80) -> list[dict[str, Any]]:
+        if self._json_mode:
+            with self._lock:
+                return list(self._mem.get("office_messages", [])[-limit:])
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM office_messages ORDER BY timestamp DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in reversed(rows)]
+
+    def save_manual_task(
+        self,
+        task_id: str,
+        assigned_agent: str,
+        instruction: str,
+        status: str = "queued",
+        result_summary: str = "",
+        created_at: str | None = None,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        created = created_at or now
+        rec = {
+            "task_id": task_id,
+            "assigned_agent": assigned_agent,
+            "instruction": instruction,
+            "status": status,
+            "result_summary": result_summary,
+            "created_at": created,
+            "updated_at": now,
+        }
+        if self._json_mode:
+            with self._lock:
+                self._mem.setdefault("manual_tasks", {})[task_id] = rec
+                self._flush_json()
+            return rec
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO manual_tasks (
+                    task_id, assigned_agent, instruction, status, result_summary, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(task_id) DO UPDATE SET
+                    status=excluded.status,
+                    result_summary=excluded.result_summary,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    task_id,
+                    assigned_agent,
+                    instruction,
+                    status,
+                    result_summary,
+                    created,
+                    now,
+                ),
+            )
+        return rec
+
+    def get_manual_task(self, task_id: str) -> dict[str, Any] | None:
+        if self._json_mode:
+            with self._lock:
+                t = self._mem.get("manual_tasks", {}).get(task_id)
+                return dict(t) if t else None
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM manual_tasks WHERE task_id = ?", (task_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_manual_tasks(self, limit: int = 30) -> list[dict[str, Any]]:
+        if self._json_mode:
+            with self._lock:
+                return sorted(
+                    self._mem.get("manual_tasks", {}).values(),
+                    key=lambda t: t.get("created_at", ""),
+                    reverse=True,
+                )[:limit]
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM manual_tasks ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
 
 
 def _hydrate_batch(row: Any) -> dict[str, Any]:
