@@ -1,0 +1,17 @@
+# Core pipeline runs on Python 3.12 stdlib + Pillow (+ FFmpeg system binary).
+# Install these packages for the web dashboard and optional AI/YouTube upgrades.
+
+# Visual card generation (usually preinstalled)
+Pillow>=10.0.0
+
+# Optional: Web dashboard
+fastapi>=0.110.0
+uvicorn>=0.29.0
+
+# Optional: Free Microsoft neural TTS voices (recommended upgrade)
+# edge-tts>=6.1.12
+
+# Optional: YouTube Data API v3 upload & analytics
+# google-api-python-client>=2.120.0
+# google-auth-oauthlib>=1.2.0
+# google-auth-httplib2>=0.2.0

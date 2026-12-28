@@ -1,0 +1,342 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from .models import ShortJob, utc_now_iso
+
+
+class StateStore:
+    """SQLite persistence for jobs, topic history, agent traces, and analytics."""
+
+    def __init__(self, db_path: Path):
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_schema(self) -> None:
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS jobs (
+                    job_id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL,
+                    topic_title TEXT,
+                    primary_title TEXT,
+                    qa_score INTEGER,
+                    qa_passed INTEGER,
+                    publish_status TEXT,
+                    video_url TEXT,
+                    output_dir TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS topic_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    topic_title TEXT NOT NULL,
+                    pillar TEXT,
+                    source TEXT,
+                    job_id TEXT,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    job_id TEXT NOT NULL,
+                    agent_name TEXT NOT NULL,
+                    stage TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    duration_ms INTEGER NOT NULL,
+                    summary TEXT NOT NULL,
+                    details_json TEXT,
+                    timestamp TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS analytics_snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    video_id TEXT NOT NULL,
+                    title TEXT,
+                    views INTEGER DEFAULT 0,
+                    likes INTEGER DEFAULT 0,
+                    comments INTEGER DEFAULT 0,
+                    fetched_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS pitch_batches (
+                    batch_id TEXT PRIMARY KEY,
+                    scheduled_for TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    pitches_json TEXT NOT NULL,
+                    discussion_json TEXT NOT NULL,
+                    selected_ids_json TEXT NOT NULL,
+                    job_ids_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                """
+            )
+
+    def save_job(self, job: ShortJob) -> None:
+        job.updated_at = utc_now_iso()
+        payload = json.dumps(job.to_dict(), ensure_ascii=False)
+        topic_title = job.topic.title if job.topic else job.requested_topic
+        primary_title = job.seo.primary_title if job.seo else None
+        qa_score = job.qa.total_score if job.qa else None
+        qa_passed = (1 if job.qa.passed else 0) if job.qa else None
+        publish_status = job.publish.status if job.publish else None
+        video_url = job.publish.video_url if job.publish else None
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO jobs (
+                    job_id, status, topic_title, primary_title, qa_score, qa_passed,
+                    publish_status, video_url, output_dir, payload_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(job_id) DO UPDATE SET
+                    status=excluded.status,
+                    topic_title=excluded.topic_title,
+                    primary_title=excluded.primary_title,
+                    qa_score=excluded.qa_score,
+                    qa_passed=excluded.qa_passed,
+                    publish_status=excluded.publish_status,
+                    video_url=excluded.video_url,
+                    output_dir=excluded.output_dir,
+                    payload_json=excluded.payload_json,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    job.job_id,
+                    job.status,
+                    topic_title,
+                    primary_title,
+                    qa_score,
+                    qa_passed,
+                    publish_status,
+                    video_url,
+                    job.output_dir,
+                    payload,
+                    job.created_at,
+                    job.updated_at,
+                ),
+            )
+
+    def record_topic(self, topic_title: str, pillar: str, source: str, job_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO topic_history (topic_title, pillar, source, job_id, created_at) VALUES (?, ?, ?, ?, ?)",
+                (topic_title, pillar, source, job_id, utc_now_iso()),
+            )
+
+    def get_used_topics(self, limit: int = 200) -> list[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT topic_title FROM topic_history ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [r["topic_title"] for r in rows]
+
+    def record_event(
+        self,
+        job_id: str,
+        agent_name: str,
+        stage: str,
+        status: str,
+        duration_ms: int,
+        summary: str,
+        details: dict[str, Any] | None = None,
+        timestamp: str | None = None,
+    ) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO agent_events (job_id, agent_name, stage, status, duration_ms, summary, details_json, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    job_id,
+                    agent_name,
+                    stage,
+                    status,
+                    duration_ms,
+                    summary,
+                    json.dumps(details or {}, ensure_ascii=False),
+                    timestamp or utc_now_iso(),
+                ),
+            )
+
+    def list_jobs(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT job_id, status, topic_title, primary_title, qa_score, qa_passed,
+                       publish_status, video_url, output_dir, created_at, updated_at
+                FROM jobs ORDER BY created_at DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_job(self, job_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM jobs WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return json.loads(row["payload_json"])
+
+    def update_job_status(self, job_id: str, new_status: str) -> dict[str, Any] | None:
+        data = self.get_job(job_id)
+        if not data:
+            return None
+        data["status"] = new_status
+        data["updated_at"] = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE jobs SET status = ?, payload_json = ?, updated_at = ? WHERE job_id = ?",
+                (new_status, json.dumps(data, ensure_ascii=False), data["updated_at"], job_id),
+            )
+        return data
+
+    def save_analytics_snapshot(
+        self, video_id: str, title: str, views: int, likes: int, comments: int
+    ) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO analytics_snapshots (video_id, title, views, likes, comments, fetched_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (video_id, title, views, likes, comments, utc_now_iso()),
+            )
+
+    def get_recent_analytics(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM analytics_snapshots ORDER BY fetched_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def save_pitch_batch(
+        self,
+        batch_id: str,
+        scheduled_for: str,
+        status: str,
+        pitches: list[dict[str, Any]],
+        discussion: list[dict[str, Any]],
+        selected_ids: list[str] | None = None,
+        job_ids: list[str] | None = None,
+        created_at: str | None = None,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        created = created_at or now
+        sel = selected_ids or []
+        jobs = job_ids or []
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO pitch_batches (
+                    batch_id, scheduled_for, status, pitches_json, discussion_json,
+                    selected_ids_json, job_ids_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(batch_id) DO UPDATE SET
+                    status=excluded.status,
+                    pitches_json=excluded.pitches_json,
+                    discussion_json=excluded.discussion_json,
+                    selected_ids_json=excluded.selected_ids_json,
+                    job_ids_json=excluded.job_ids_json,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    batch_id,
+                    scheduled_for,
+                    status,
+                    json.dumps(pitches, ensure_ascii=False),
+                    json.dumps(discussion, ensure_ascii=False),
+                    json.dumps(sel, ensure_ascii=False),
+                    json.dumps(jobs, ensure_ascii=False),
+                    created,
+                    now,
+                ),
+            )
+        return {
+            "batch_id": batch_id,
+            "scheduled_for": scheduled_for,
+            "status": status,
+            "pitches": pitches,
+            "discussion": discussion,
+            "selected_ids": sel,
+            "job_ids": jobs,
+            "created_at": created,
+            "updated_at": now,
+        }
+
+    def get_pitch_batch(self, batch_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM pitch_batches WHERE batch_id = ?", (batch_id,)).fetchone()
+        if not row:
+            return None
+        return _hydrate_batch(row)
+
+    def list_pitch_batches(self, limit: int = 20) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM pitch_batches ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [_hydrate_batch(r) for r in rows]
+
+    def count_pending_pitch_batches(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM pitch_batches WHERE status = 'awaiting_selection'").fetchone()[0])
+
+    def get_summary_stats(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+            passed = conn.execute("SELECT COUNT(*) FROM jobs WHERE qa_passed = 1").fetchone()[0]
+            published = conn.execute(
+                "SELECT COUNT(*) FROM jobs WHERE status = 'published' OR publish_status LIKE 'uploaded_%' OR publish_status = 'scheduled'"
+            ).fetchone()[0]
+            awaiting = conn.execute(
+                "SELECT COUNT(*) FROM jobs WHERE status IN ('awaiting_approval', 'ready')"
+            ).fetchone()[0]
+            avg_qa = conn.execute("SELECT AVG(qa_score) FROM jobs WHERE qa_score IS NOT NULL").fetchone()[0]
+            topics = conn.execute("SELECT COUNT(*) FROM topic_history").fetchone()[0]
+            pending_pitches = conn.execute(
+                "SELECT COUNT(*) FROM pitch_batches WHERE status = 'awaiting_selection'"
+            ).fetchone()[0]
+        return {
+            "total_jobs": total,
+            "qa_passed_jobs": passed,
+            "published_jobs": published,
+            "awaiting_review": awaiting,
+            "avg_qa_score": round(avg_qa, 1) if avg_qa is not None else 0.0,
+            "topics_tracked": topics,
+            "pending_pitch_batches": pending_pitches,
+        }
+
+
+def _hydrate_batch(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "batch_id": row["batch_id"],
+        "scheduled_for": row["scheduled_for"],
+        "status": row["status"],
+        "pitches": json.loads(row["pitches_json"]),
+        "discussion": json.loads(row["discussion_json"]),
+        "selected_ids": json.loads(row["selected_ids_json"]),
+        "job_ids": json.loads(row["job_ids_json"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }

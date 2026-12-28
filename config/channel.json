@@ -1,0 +1,67 @@
+{
+  "channel_name": "ZoomedSecrets",
+  "channel_handle": "@ZoomedSecrets",
+  "niche": "Mysterious, strange, and unexplained places found on Google Earth and visible from space",
+  "target_audience": "Curious explorers, mystery fans, geography lovers, and science/space enthusiasts",
+  "language": "en",
+  "tone": "mysterious, cinematic, intriguing, fast-paced, factual",
+  "cta_style": "Subscribe to ZoomedSecrets and tell us which coordinates we should zoom into next.",
+  "content_pillars": [
+    "Unexplained shapes visible only from space",
+    "Hidden desert, island & ocean coordinates",
+    "Real science behind bizarre satellite anomalies",
+    "Forgotten, restricted, and remote places on Earth"
+  ],
+  "target_duration_seconds": {
+    "min": 24,
+    "ideal": 38,
+    "max": 58
+  },
+  "video": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "theme_primary": "#05070F",
+    "theme_secondary": "#0C1E35",
+    "accent_color": "#22D3EE",
+    "accent_secondary": "#C084FC",
+    "text_color": "#F8FAFC",
+    "caption_highlight": "#FACC15",
+    "use_ken_burns": true,
+    "bg_music_volume": 0.12
+  },
+  "schedule": {
+    "timezone": "Asia/Colombo",
+    "preferred_hours_local": [12, 18, 21],
+    "shorts_per_day": 1,
+    "morning_pitch_time": "07:30",
+    "pitches_per_morning": 4,
+    "auto_morning_meeting": true
+  },
+  "publishing": {
+    "default_privacy": "private",
+    "require_qa_pass": true,
+    "min_qa_score": 70,
+    "category_id": "27",
+    "made_for_kids": false,
+    "default_tags": [
+      "shorts",
+      "google earth",
+      "zoomedsecrets",
+      "hidden places",
+      "mystery",
+      "earth from space",
+      "unexplained places"
+    ]
+  },
+  "seed_topics": [
+    "The Giant Eye of the Sahara Visible From Space",
+    "Point Nemo: The Loneliest Spot on Planet Earth",
+    "The Bleeding Glacier Hidden in Antarctica",
+    "The Door to Hell: A Crater Burning for 50+ Years",
+    "Desert Breath: The Mysterious Giant Spiral in Egypt",
+    "The Great Blue Hole: A Perfect Abyss in the Ocean",
+    "Lake Natron: The Red Lake That Looks Like Another Planet",
+    "The Badlands Guardian: A Giant Face Carved in Canada"
+  ]
+}

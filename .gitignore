@@ -1,0 +1,24 @@
+# Secrets & credentials
+.env
+secrets/
+*.pem
+client_secret*.json
+token*.json
+
+# Generated artifacts & runtime state
+output/
+state/*.db
+state/*.db-journal
+state/*.db-wal
+state/*.db-shm
+assets/bg_music.*
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/

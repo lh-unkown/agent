@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shorts-crew"
+version = "0.1.0"
+description = "Multi-agent AI system for creating, reviewing, growing, and publishing YouTube Shorts."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "Pillow>=10.0.0",
+]
+
+[project.optional-dependencies]
+dashboard = ["fastapi>=0.110.0", "uvicorn>=0.29.0"]
+voice = ["edge-tts>=6.1.12"]
+youtube = [
+    "google-api-python-client>=2.120.0",
+    "google-auth-oauthlib>=1.2.0",
+    "google-auth-httplib2>=0.2.0",
+]
+
+[project.scripts]
+shorts-crew = "shorts_crew.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["shorts_crew*"]
