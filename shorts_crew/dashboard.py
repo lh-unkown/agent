@@ -877,6 +877,44 @@ def create_app() -> FastAPI:
         title = ((job_data.get("seo") or {}).get("primary_title") or (job_data.get("topic") or {}).get("title") or job_id)
         folder_id = director.env.gdrive_folder_id or director.config.publishing.gdrive_folder_id
 
+        # Render real satellite zoom-in output.mp4 if voiceover audio is present and output.mp4 is missing
+        output_mp4 = out_dir / "output.mp4"
+        if not output_mp4.exists():
+            voice_file = (out_dir / "voiceover.mp3") if (out_dir / "voiceover.mp3").exists() else (out_dir / "voiceover.wav")
+            if voice_file.exists():
+                import re as _re
+                from services.satellite_video import render_satellite_zoom_video
+
+                lat, lon = 25.1972, 55.2744
+                topic_obj = job_data.get("topic") or {}
+                seo_obj = job_data.get("seo") or {}
+                if isinstance(topic_obj.get("lat"), (int, float)) and isinstance(topic_obj.get("lon"), (int, float)):
+                    lat, lon = float(topic_obj["lat"]), float(topic_obj["lon"])
+                else:
+                    blob = f"{topic_obj.get('title', '')} {topic_obj.get('angle', '')} {seo_obj.get('description', '')}"
+                    m = _re.search(r"(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)", blob)
+                    if m:
+                        lat, lon = float(m.group(1)), float(m.group(2))
+
+                duration = float(
+                    (job_data.get("voice") or {}).get("duration_seconds")
+                    or (job_data.get("render") or {}).get("duration_seconds")
+                    or 30.0
+                )
+                ass_path = out_dir / "captions.ass"
+                try:
+                    render_satellite_zoom_video(
+                        lat=lat,
+                        lon=lon,
+                        duration=duration,
+                        voiceover_path=voice_file,
+                        ass_captions_path=ass_path if ass_path.exists() else None,
+                        output_path=output_mp4,
+                    )
+                except Exception:
+                    # Keep export flowing with existing assets if ffmpeg or network is unavailable
+                    pass
+
         result = export_job_to_drive(
             out_dir=out_dir,
             job_id=job_id,

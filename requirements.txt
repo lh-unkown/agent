@@ -1,8 +1,9 @@
 # Core pipeline runs on Python 3.12 stdlib + Pillow (+ FFmpeg system binary).
 # Install these packages for the web dashboard and optional AI/YouTube upgrades.
 
-# Visual card generation (usually preinstalled)
+# Visual card & satellite tile generation
 Pillow>=10.0.0
+requests>=2.31.0
 
 # Optional: Web dashboard
 fastapi>=0.110.0

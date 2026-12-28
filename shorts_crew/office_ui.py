@@ -1412,10 +1412,11 @@ OFFICE_HTML = r"""<!doctype html>
       durTxt.textContent = (job.render && job.render.duration_seconds) ? `${job.render.duration_seconds}s` : '';
 
       if (assets.has_video) {
+        const videoFile = assets.video_file || 'output.mp4';
         vid.style.display = 'block';
         thumb.style.display = 'none';
         emptyMsg.style.display = 'none';
-        vid.src = `/api/media/${jobId}/short.mp4${qs}`;
+        vid.src = `/api/media/${jobId}/${videoFile}${qs}`;
         pill.textContent = 'Full MP4 Video Preview';
       } else if (assets.has_preview_gif) {
         vid.style.display = 'none';
@@ -1462,10 +1463,11 @@ OFFICE_HTML = r"""<!doctype html>
         links.push(`<a class="btn-link" href="/api/media/${jobId}/bundle.zip${qs}" target="_blank" rel="noopener">⬇ Download Bundle (.zip)</a>`);
       }
       if (assets.has_video) {
-        links.push(`<a class="btn-link" href="/api/media/${jobId}/short.mp4${qs}" target="_blank" rel="noopener">⬇ MP4</a>`);
+        const videoFile = assets.video_file || 'output.mp4';
+        links.push(`<a class="btn-link" href="/api/media/${jobId}/${videoFile}${qs}" target="_blank" rel="noopener">⬇ MP4</a>`);
       }
       links.push(`<a class="btn-link" href="${escapeHtml(folderUrl)}" target="_blank" rel="noopener">☁ Open Drive Folder ↗</a>`);
-      const extraFiles = (assets.files || []).filter(f => !['short.mp4','bundle.zip','preview.gif'].includes(f));
+      const extraFiles = (assets.files || []).filter(f => !['output.mp4','short.mp4','bundle.zip','preview.gif'].includes(f));
       extraFiles.forEach(f => links.push(`<a class="pill" style="text-decoration:none;" href="/api/media/${jobId}/${f}${qs}" target="_blank" rel="noopener">${escapeHtml(f)}</a>`));
       document.getElementById('detailLinks').innerHTML = links.join('');
 

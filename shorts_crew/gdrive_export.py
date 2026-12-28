@@ -16,6 +16,7 @@ from .config import RuntimeEnv
 DEFAULT_GDRIVE_FOLDER_ID = "1fW6vNvT1ENm8lplc4fPU_yrQzYKKkO-E"
 
 REVIEW_ASSET_FILENAMES = (
+    "output.mp4",
     "short.mp4",
     "preview.gif",
     "thumbnail.png",
@@ -55,7 +56,10 @@ def collect_job_review_assets(out_dir: Path) -> dict[str, Any]:
     }
     if not out_dir.exists():
         return result
-    if (out_dir / "short.mp4").exists():
+    if (out_dir / "output.mp4").exists():
+        result["has_video"] = True
+        result["video_file"] = "output.mp4"
+    elif (out_dir / "short.mp4").exists():
         result["has_video"] = True
         result["video_file"] = "short.mp4"
     if (out_dir / "preview.gif").exists():
