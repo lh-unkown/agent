@@ -156,10 +156,9 @@ def render_satellite_zoom_video(
     width: int = TARGET_WIDTH,
     height: int = TARGET_HEIGHT,
 ) -> dict[str, Any]:
-    """Fetch a 3x3 Esri World Imagery mosaic and render a smooth z=1.0 -> z=1.8 zoom-in MP4.
-
-    Burns in captions.ass (when provided and exists), muxes voiceover audio, and adds a subtle
-    `Imagery: Esri World Imagery` attribution footer.
+    """Fetch a 4-stage Esri World Imagery zoom dive (space -> region -> terrain -> close-up)
+    and render a smooth 1080x1920 30fps MP4 with burned ASS captions, voiceover audio, and
+    subtle `Imagery: Esri World Imagery` attribution footer.
     """
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -173,84 +172,124 @@ def render_satellite_zoom_video(
     out_p.parent.mkdir(parents=True, exist_ok=True)
 
     dur = max(2.0, float(duration))
-    total_frames = max(int(round(dur * fps)), fps)
-    zoom_step = 0.8 / max(total_frames - 1, 1)  # Smoothly ramps from z=1.0 to z=1.8
+    target_z = max(10, min(16, int(zoom)))
 
-    # 1. Fetch & stitch 3x3 satellite grid into a crisp 1080x1920 base plate
+    # Multi-stage Google Earth dive zoom levels: orbital -> regional -> approach -> close-up
+    dive_zooms = [4, 8, 11, target_z]
+    unique_zooms: list[int] = []
+    for z in dive_zooms:
+        if z not in unique_zooms and z <= target_z:
+            unique_zooms.append(z)
+    if not unique_zooms:
+        unique_zooms = [target_z]
+
+    plates: list[Path] = []
+    for idx, z_lvl in enumerate(unique_zooms, start=1):
+        plate_path = out_p.parent / f"satellite_z{z_lvl:02d}.png"
+        try:
+            fetch_satellite_grid_image(
+                lat=lat,
+                lon=lon,
+                zoom=z_lvl,
+                width=width,
+                height=height,
+                output_path=plate_path,
+            )
+            plates.append(plate_path)
+        except Exception:
+            continue
+
+    if not plates:
+        raise RuntimeError(f"Failed to download Esri World Imagery tiles for ({lat}, {lon}).")
+
+    # Keep satellite_base.png as the sharpest close-up plate for compatibility
     base_plate_path = out_p.parent / "satellite_base.png"
-    fetch_satellite_grid_image(
-        lat=lat,
-        lon=lon,
-        zoom=zoom,
-        width=width,
-        height=height,
-        output_path=base_plate_path,
+    shutil.copyfile(plates[-1], base_plate_path)
+
+    # Render each zoom stage into a smooth clip, then concatenate
+    shot_dir = out_p.parent / "_sat_shots"
+    shot_dir.mkdir(parents=True, exist_ok=True)
+    shot_dur = dur / len(plates)
+    shot_frames = max(int(round(shot_dur * fps)), fps)
+    shot_clips: list[Path] = []
+
+    for idx, plate in enumerate(plates):
+        clip_path = shot_dir / f"shot_{idx:02d}.mp4"
+        z_end = 1.45 + idx * 0.10  # Progressively deeper dive: 1.45 -> 1.55 -> 1.65 -> 1.75
+        z_step = (z_end - 1.0) / max(shot_frames - 1, 1)
+        vf = (
+            f"scale={width * 2}:{height * 2}:flags=lanczos,"
+            f"zoompan=z='min(1.0+on*{z_step:.8f},{z_end:.2f})':"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d={shot_frames}:s={width}x{height}:fps={fps},format=yuv420p"
+        )
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-loop", "1", "-i", str(plate),
+                "-t", f"{shot_dur:.3f}", "-vf", vf,
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-r", str(fps), "-an", str(clip_path),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=180,
+        )
+        shot_clips.append(clip_path)
+
+    concat_txt = shot_dir / "concat.txt"
+    concat_txt.write_text(
+        "\n".join(f"file '{p.resolve().as_posix()}'" for p in shot_clips) + "\n",
+        encoding="utf-8",
+    )
+    raw_video = shot_dir / "raw_dive.mp4"
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-f", "concat", "-safe", "0",
+            "-i", str(concat_txt), "-c", "copy", str(raw_video),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        timeout=120,
     )
 
-    # 2. Build FFmpeg zoompan + optional ASS captions + subtle attribution footer
-    # Upscale 2x prior to zoompan for smoother sub-pixel zoom interpolation
-    zoompan_filter = (
-        f"scale={width * 2}:{height * 2}:flags=lanczos,"
-        f"zoompan=z='min(1.0+on*{zoom_step:.8f},1.8)':"
-        f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-        f"d={total_frames}:s={width}x{height}:fps={fps}"
-    )
-
-    # Subtle target attribution footer at bottom center
+    # Overlay subtle attribution footer + burned-in ASS captions + voiceover audio
     footer_filter = (
         "drawtext=text='Imagery\\: Esri World Imagery':"
-        "fontsize=22:fontcolor=white@0.72:box=1:boxcolor=black@0.38:boxborderw=8:"
+        "fontsize=22:fontcolor=white@0.75:box=1:boxcolor=black@0.42:boxborderw=8:"
         "x=(w-text_w)/2:y=h-48"
     )
-
-    vf_parts = [zoompan_filter, footer_filter]
+    vf_parts = [footer_filter]
     ass_p = Path(ass_captions_path) if ass_captions_path else None
     burned_captions = False
     if ass_p is not None and ass_p.exists():
         vf_parts.append(f"ass='{_escape_ffmpeg_filter_path(ass_p)}'")
         burned_captions = True
 
-    def _run_ffmpeg(filters: list[str]) -> None:
+    def _mux_final(filters: list[str]) -> None:
         cmd = [
-            ffmpeg,
-            "-y",
-            "-loop",
-            "1",
-            "-i",
-            str(base_plate_path),
-            "-i",
-            str(voice_p),
-            "-t",
-            f"{dur:.3f}",
-            "-vf",
-            ",".join(filters),
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "21",
-            "-pix_fmt",
-            "yuv420p",
-            "-r",
-            str(fps),
-            "-c:a",
-            "aac",
-            "-b:a",
-            "160k",
-            "-movflags",
-            "+faststart",
-            "-shortest",
-            str(out_p),
+            ffmpeg, "-y", "-i", str(raw_video), "-i", str(voice_p),
+            "-t", f"{dur:.3f}",
         ]
+        if filters:
+            cmd.extend(["-vf", ",".join(filters)])
+        cmd.extend([
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+            "-pix_fmt", "yuv420p", "-r", str(fps),
+            "-c:a", "aac", "-b:a", "160k",
+            "-movflags", "+faststart", "-shortest", str(out_p),
+        ])
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=240)
 
     try:
-        _run_ffmpeg(vf_parts)
+        _mux_final(vf_parts)
     except subprocess.CalledProcessError:
-        # Fallback if libass or drawtext font is missing in a minimal container build
         burned_captions = False
-        _run_ffmpeg([zoompan_filter])
+        _mux_final([])
+
+    # Clean up temporary intermediate shots
+    shutil.rmtree(shot_dir, ignore_errors=True)
 
     size_bytes = out_p.stat().st_size if out_p.exists() else 0
     return {
@@ -260,7 +299,8 @@ def render_satellite_zoom_video(
         "width": width,
         "height": height,
         "fps": fps,
-        "zoom_level": zoom,
+        "zoom_level": target_z,
+        "shots": len(plates),
         "burned_captions": burned_captions,
         "file_size_bytes": size_bytes,
     }
